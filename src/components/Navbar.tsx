@@ -6,26 +6,7 @@ import { useEffect, useState } from "react";
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [accuracy, setAccuracy] = useState<{
-    accuracy: number | null;
-    correct: number;
-    total: number;
-  } | null>(null);
   const [now, setNow] = useState<string>("");
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/accuracy");
-        if (!res.ok) return;
-        const data = await res.json();
-        setAccuracy(data);
-      } catch {
-        // ignore
-      }
-    }
-    load();
-  }, []);
 
   useEffect(() => {
     function tick() {
@@ -68,14 +49,6 @@ export default function Navbar() {
             FIGHTERS
           </Link>
         </div>
-        {accuracy && accuracy.accuracy !== null && (
-          <span
-            className="font-mono text-[10px] tracking-[2px] text-ufc-gray-2"
-            title={`${accuracy.correct}/${accuracy.total} correct`}
-          >
-            ACC · {accuracy.accuracy}%
-          </span>
-        )}
       </div>
       <div className="font-mono text-[10px] text-ufc-gray-2">
         LAST SYNC · {now}

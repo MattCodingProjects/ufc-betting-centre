@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
+import PredictionAccuracy from "@/components/PredictionAccuracy";
 
 interface EventData {
   id: number;
@@ -282,6 +283,7 @@ export default function EventsPage() {
         </div>
       ) : (
         <>
+          <PredictionAccuracy />
           {nextEvent && <EventHero {...nextEvent} />}
           {restEvents.map((event, i) => (
             <EventRow key={event.id} index={i + 2} {...event} />
