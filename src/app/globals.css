@@ -1,26 +1,35 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    @apply bg-ufc-black text-gray-200 antialiased;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .card {
+    @apply bg-ufc-dark border border-ufc-border rounded-lg p-4;
+  }
+
+  .card-section {
+    @apply bg-ufc-dark rounded-lg p-4 border-l-4;
+  }
+
+  .label-text {
+    @apply text-xs font-bold uppercase tracking-widest;
+  }
+
+  .vs-badge {
+    @apply text-ufc-red font-black text-lg;
+  }
+
+  .probability-positive {
+    @apply text-ufc-teal font-bold;
+  }
+
+  .probability-negative {
+    @apply text-ufc-red font-bold;
+  }
 }
