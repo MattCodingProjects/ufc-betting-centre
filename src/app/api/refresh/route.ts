@@ -1,13 +1,15 @@
-import { NextResponse } from "next/server";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export async function POST() {
   const scraperDir = path.join(process.cwd(), "scraper");
-  const pythonPath = path.join(scraperDir, "venv", "bin", "python3");
+  const pythonPath =
+    process.platform === "win32"
+      ? path.join(scraperDir, "venv", "Scripts", "python.exe")
+      : path.join(scraperDir, "venv", "bin", "python3");
 
   const steps = [
     { name: "Scraping events", script: "scrape_events.py" },
@@ -16,40 +18,88 @@ export async function POST() {
     { name: "Generating AI analysis", script: "analyze.py" },
   ];
 
-  const results: { step: string; status: string; error?: string }[] = [];
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      function send(data: object) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+      }
 
-  for (const step of steps) {
-    try {
-      console.log(`[Refresh] ${step.name}...`);
-      const { stdout, stderr } = await execAsync(
-        `${pythonPath} ${step.script}`,
-        {
-          cwd: scraperDir,
-          timeout: 120000,
-          env: {
-            ...process.env,
-            PYTHONPATH: scraperDir,
-          },
+      const results: { step: string; status: string; error?: string }[] = [];
+
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        send({
+          type: "progress",
+          step: i + 1,
+          total: steps.length,
+          name: step.name,
+        });
+
+        try {
+          console.log(`[Refresh] ${step.name}...`);
+          const { stdout, stderr } = await execFileAsync(
+            pythonPath,
+            [step.script],
+            {
+              cwd: scraperDir,
+              timeout: 300000,
+              env: {
+                ...process.env,
+                PYTHONPATH: scraperDir,
+                PYTHONIOENCODING: "utf-8",
+              },
+            }
+          );
+          if (stdout) console.log(stdout);
+          if (stderr) console.error(stderr);
+          results.push({ step: step.name, status: "success" });
+
+          send({
+            type: "step_complete",
+            step: i + 1,
+            total: steps.length,
+            name: step.name,
+            status: "success",
+          });
+        } catch (error: any) {
+          const detail = [error.message, error.stderr, error.stdout]
+            .filter(Boolean)
+            .join("\n");
+          console.error(`[Refresh] ${step.name} failed:`, detail);
+          results.push({
+            step: step.name,
+            status: "error",
+            error: detail,
+          });
+
+          send({
+            type: "step_complete",
+            step: i + 1,
+            total: steps.length,
+            name: step.name,
+            status: "error",
+            error: detail,
+          });
         }
-      );
-      if (stdout) console.log(stdout);
-      if (stderr) console.error(stderr);
-      results.push({ step: step.name, status: "success" });
-    } catch (error: any) {
-      console.error(`[Refresh] ${step.name} failed:`, error.message);
-      results.push({
-        step: step.name,
-        status: "error",
-        error: error.message,
+      }
+
+      const allSuccess = results.every((r) => r.status === "success");
+      send({
+        type: "done",
+        status: allSuccess ? "complete" : "partial",
+        results,
       });
-      // Continue with remaining steps even if one fails
-    }
-  }
 
-  const allSuccess = results.every((r) => r.status === "success");
+      controller.close();
+    },
+  });
 
-  return NextResponse.json({
-    status: allSuccess ? "complete" : "partial",
-    results,
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
   });
 }
