@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import FightRow from "@/components/FightRow";
+import SectionRule from "@/components/SectionRule";
+import CountdownTimer from "@/components/CountdownTimer";
 
 interface FightData {
   id: number;
@@ -19,6 +21,7 @@ interface FightData {
   fighter_b_probability: number | null;
   weight_class: string;
   card_position: string;
+  bout_order?: number;
 }
 
 interface EventData {
@@ -45,7 +48,13 @@ export default function FightCardPage() {
     load();
   }, [eventId]);
 
-  if (!event) return <div className="text-gray-500 text-center py-16">Loading...</div>;
+  if (!event) {
+    return (
+      <div className="text-ufc-gray-2 text-center py-16 font-mono text-xs">
+        LOADING...
+      </div>
+    );
+  }
 
   const mainCard = fights.filter((f) => f.card_position === "main");
   const prelims = fights.filter((f) => f.card_position === "prelim");
@@ -54,70 +63,113 @@ export default function FightCardPage() {
     return `${w}-${l}-${d}`;
   }
 
+  function contextFor(card: FightData[], i: number, position: string) {
+    if (position !== "main") return undefined;
+    if (i === 0) return "MAIN EVENT";
+    if (i === 1) return "CO-MAIN";
+    return undefined;
+  }
+
+  const dateLabel = new Date(event.date)
+    .toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    })
+    .toUpperCase();
+
   return (
     <div>
-      <Link href="/" className="text-gray-500 hover:text-white text-sm transition-colors">
-        &larr; Back to Events
+      <Link
+        href="/"
+        className="font-mono text-[11px] text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors"
+      >
+        ← EVENTS / {event.name.toUpperCase()}
       </Link>
 
-      <div className="text-center mt-4 mb-8">
-        <h1 className="text-ufc-red font-black text-2xl">{event.name}</h1>
-        <p className="text-ufc-gold text-sm">
-          {new Date(event.date).toLocaleDateString("en-US", {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          })}{" "}
-          &bull; {event.venue || event.location}
-        </p>
+      <div className="grid grid-cols-[1fr_auto] gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
+        <div>
+          <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
+            {dateLabel} ·{" "}
+            {(event.venue || event.location).toUpperCase()}
+          </div>
+          <div className="font-display text-6xl text-white leading-[0.95] mt-1.5 tracking-wide">
+            {event.name}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="font-mono text-[10px] text-ufc-gray-2">COUNTDOWN</div>
+          <div className="mt-1">
+            <CountdownTimer targetDate={event.date} />
+          </div>
+        </div>
       </div>
 
       {mainCard.length > 0 && (
         <>
-          <h2 className="label-text text-ufc-red mb-3 border-b border-ufc-border pb-2">
-            Main Card
-          </h2>
-          <div className="space-y-3 mb-8">
-            {mainCard.map((f) => (
-              <FightRow
-                key={f.id}
-                id={f.id}
-                eventId={eventId}
-                fighterAName={f.fighter_a_name}
-                fighterARecord={formatRecord(f.fighter_a_wins, f.fighter_a_losses, f.fighter_a_draws)}
-                fighterAProbability={f.fighter_a_probability}
-                fighterBName={f.fighter_b_name}
-                fighterBRecord={formatRecord(f.fighter_b_wins, f.fighter_b_losses, f.fighter_b_draws)}
-                fighterBProbability={f.fighter_b_probability}
-                weightClass={f.weight_class}
-              />
-            ))}
-          </div>
+          <SectionRule
+            title="MAIN CARD"
+            color="red"
+            meta={`${mainCard.length} FIGHTS`}
+          />
+          {mainCard.map((f, i) => (
+            <FightRow
+              key={f.id}
+              id={f.id}
+              eventId={eventId}
+              contextLabel={contextFor(mainCard, i, "main")}
+              fighterAName={f.fighter_a_name}
+              fighterARecord={formatRecord(
+                f.fighter_a_wins,
+                f.fighter_a_losses,
+                f.fighter_a_draws
+              )}
+              fighterAProbability={f.fighter_a_probability}
+              fighterBName={f.fighter_b_name}
+              fighterBRecord={formatRecord(
+                f.fighter_b_wins,
+                f.fighter_b_losses,
+                f.fighter_b_draws
+              )}
+              fighterBProbability={f.fighter_b_probability}
+              weightClass={f.weight_class}
+              variant="full"
+            />
+          ))}
         </>
       )}
 
       {prelims.length > 0 && (
         <>
-          <h2 className="label-text text-gray-500 mb-3 border-b border-ufc-border pb-2">
-            Prelims
-          </h2>
-          <div className="space-y-3">
-            {prelims.map((f) => (
-              <FightRow
-                key={f.id}
-                id={f.id}
-                eventId={eventId}
-                fighterAName={f.fighter_a_name}
-                fighterARecord={formatRecord(f.fighter_a_wins, f.fighter_a_losses, f.fighter_a_draws)}
-                fighterAProbability={f.fighter_a_probability}
-                fighterBName={f.fighter_b_name}
-                fighterBRecord={formatRecord(f.fighter_b_wins, f.fighter_b_losses, f.fighter_b_draws)}
-                fighterBProbability={f.fighter_b_probability}
-                weightClass={f.weight_class}
-              />
-            ))}
-          </div>
+          <SectionRule
+            title="PRELIMS"
+            color="gray"
+            meta={`${prelims.length} FIGHTS`}
+          />
+          {prelims.map((f, i) => (
+            <FightRow
+              key={f.id}
+              id={f.id}
+              eventId={eventId}
+              index={mainCard.length + i + 1}
+              fighterAName={f.fighter_a_name}
+              fighterARecord={formatRecord(
+                f.fighter_a_wins,
+                f.fighter_a_losses,
+                f.fighter_a_draws
+              )}
+              fighterAProbability={f.fighter_a_probability}
+              fighterBName={f.fighter_b_name}
+              fighterBRecord={formatRecord(
+                f.fighter_b_wins,
+                f.fighter_b_losses,
+                f.fighter_b_draws
+              )}
+              fighterBProbability={f.fighter_b_probability}
+              weightClass={f.weight_class}
+              variant="compact"
+            />
+          ))}
         </>
       )}
     </div>
