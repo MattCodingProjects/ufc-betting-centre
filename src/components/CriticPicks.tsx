@@ -10,40 +10,51 @@ interface Props {
   fighterAId: number;
   fighterAName: string;
   fighterBName: string;
+  aiPickedFighterId?: number | null;
 }
 
-export default function CriticPicks({ picks, fighterAId, fighterAName, fighterBName }: Props) {
-  const forA = picks.filter((p) => p.picked_fighter_id === fighterAId).length;
-  const forB = picks.length - forA;
+export default function CriticPicks({
+  picks,
+  fighterAId,
+  fighterAName,
+  fighterBName,
+  aiPickedFighterId = null,
+}: Props) {
+  if (picks.length === 0) {
+    return (
+      <p className="font-mono text-xs text-ufc-gray-2">
+        NO CRITIC PICKS AVAILABLE YET.
+      </p>
+    );
+  }
 
   return (
-    <div className="card-section border-ufc-red">
-      <h3 className="label-text text-ufc-red mb-3">Critic Picks</h3>
-      {picks.length > 0 ? (
-        <>
-          <p className="text-white font-bold mb-3">
-            {forA}-{forB} {forA > forB ? fighterAName : fighterBName}
-          </p>
-          <div className="space-y-2">
-            {picks.map((pick) => (
-              <div key={pick.source_name} className="flex items-center justify-between text-sm">
-                <span className="text-gray-400">{pick.source_name}</span>
-                <span
-                  className={
-                    pick.picked_fighter_id === fighterAId
-                      ? "text-ufc-teal font-bold"
-                      : "text-ufc-red font-bold"
-                  }
-                >
-                  {pick.picked_fighter_id === fighterAId ? fighterAName : fighterBName}
-                </span>
-              </div>
-            ))}
+    <div className="border border-ufc-border bg-ufc-dark">
+      {picks.map((pick, i) => {
+        const pickedAName = pick.picked_fighter_id === fighterAId;
+        const matchesAI =
+          aiPickedFighterId !== null &&
+          pick.picked_fighter_id === aiPickedFighterId;
+        const pickColor = matchesAI ? "text-ufc-teal" : "text-ufc-red";
+        return (
+          <div
+            key={`${pick.source_name}-${i}`}
+            className="grid grid-cols-[140px_1fr_100px] items-center px-4 py-3 border-b border-ufc-border-soft last:border-b-0"
+          >
+            <div className="font-display text-sm text-white tracking-wider">
+              {pick.source_name.toUpperCase()}
+            </div>
+            <div className="font-body italic text-[13px] text-ufc-gray-1">
+              {pick.reasoning ? `"${pick.reasoning}"` : ""}
+            </div>
+            <div
+              className={`font-mono text-[11px] text-right ${pickColor} font-bold`}
+            >
+              {(pickedAName ? fighterAName : fighterBName).toUpperCase()}
+            </div>
           </div>
-        </>
-      ) : (
-        <p className="text-gray-600 text-sm">No critic picks available yet.</p>
-      )}
+        );
+      })}
     </div>
   );
 }
