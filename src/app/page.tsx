@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import EventCard from "@/components/EventCard";
+import EventHero from "@/components/EventHero";
+import EventRow from "@/components/EventRow";
 
 interface EventData {
   id: number;
@@ -13,38 +14,140 @@ interface EventData {
   fight_count: number;
 }
 
+interface RefreshProgress {
+  step: number;
+  total: number;
+  name: string;
+  completedSteps: string[];
+  status: "idle" | "running" | "done" | "error";
+  message: string | null;
+}
+
+const STEP_NAMES = [
+  "Scraping events",
+  "Scraping fighter stats",
+  "Fetching social posts",
+  "Generating AI analysis",
+];
+
 export default function EventsPage() {
   const [events, setEvents] = useState<EventData[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
+  const [progress, setProgress] = useState<RefreshProgress>({
+    step: 0,
+    total: 4,
+    name: "",
+    completedSteps: [],
+    status: "idle",
+    message: null,
+  });
 
   async function loadEvents() {
-    const res = await fetch("/api/events");
-    const data = await res.json();
-    setEvents(data);
+    try {
+      const res = await fetch("/api/events");
+      if (!res.ok) {
+        console.error("loadEvents: API returned", res.status);
+        return;
+      }
+      const text = await res.text();
+      if (!text) return;
+      setEvents(JSON.parse(text));
+    } catch (err) {
+      console.error("loadEvents failed:", err);
+    }
   }
 
   async function handleRefresh() {
-    setRefreshing(true);
-    setRefreshStatus("Running scrapers...");
+    setProgress({
+      step: 0,
+      total: 4,
+      name: "Starting...",
+      completedSteps: [],
+      status: "running",
+      message: null,
+    });
+
     try {
       const res = await fetch("/api/refresh", { method: "POST" });
-      const data = await res.json();
-      if (data.status === "complete") {
-        setRefreshStatus("All data updated successfully!");
-      } else {
-        const errors = data.results
-          .filter((r: any) => r.status === "error")
-          .map((r: any) => r.step)
-          .join(", ");
-        setRefreshStatus(`Partial update. Failed: ${errors}`);
+      const reader = res.body?.getReader();
+      if (!reader) return;
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const dataLine = line.replace(/^data: /, "");
+          if (!dataLine) continue;
+
+          try {
+            const data = JSON.parse(dataLine);
+
+            if (data.type === "progress") {
+              setProgress((prev) => ({
+                ...prev,
+                step: data.step,
+                name: data.name,
+              }));
+            } else if (data.type === "step_complete") {
+              setProgress((prev) => ({
+                ...prev,
+                completedSteps: [
+                  ...prev.completedSteps,
+                  `${data.name}: ${data.status === "success" ? "done" : "failed"}`,
+                ],
+              }));
+            } else if (data.type === "done") {
+              const msg =
+                data.status === "complete"
+                  ? "All data updated successfully!"
+                  : `Partial update. Some steps failed.`;
+              setProgress((prev) => ({
+                ...prev,
+                step: prev.total,
+                name: "",
+                status: "done",
+                message: msg,
+              }));
+              await loadEvents();
+              setTimeout(
+                () =>
+                  setProgress((prev) => ({
+                    ...prev,
+                    status: "idle",
+                    message: null,
+                    completedSteps: [],
+                  })),
+                4000
+              );
+            }
+          } catch {
+            // skip malformed lines
+          }
+        }
       }
-      await loadEvents();
     } catch {
-      setRefreshStatus("Refresh failed. Check console for errors.");
-    } finally {
-      setRefreshing(false);
-      setTimeout(() => setRefreshStatus(null), 5000);
+      setProgress((prev) => ({
+        ...prev,
+        status: "error",
+        message: "Refresh failed. Check console for errors.",
+      }));
+      setTimeout(
+        () =>
+          setProgress((prev) => ({
+            ...prev,
+            status: "idle",
+            message: null,
+            completedSteps: [],
+          })),
+        5000
+      );
     }
   }
 
@@ -52,35 +155,120 @@ export default function EventsPage() {
     loadEvents();
   }, []);
 
+  const isRunning = progress.status === "running";
+  const progressPercent = isRunning
+    ? (progress.completedSteps.length / progress.total) * 100
+    : progress.status === "done"
+      ? 100
+      : 0;
+
+  const [nextEvent, ...restEvents] = events;
+
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="label-text text-ufc-gold text-base">Upcoming Events</h1>
+      {/* Page header */}
+      <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+        <div>
+          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+            [ INDEX ]
+          </div>
+          <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
+            UPCOMING EVENTS
+          </h1>
+        </div>
         <button
           onClick={handleRefresh}
-          disabled={refreshing}
-          className="bg-ufc-red hover:bg-red-700 text-white font-bold px-4 py-2 rounded text-sm transition-colors disabled:opacity-50"
+          disabled={isRunning}
+          className="bg-ufc-red text-white px-5 py-3 font-mono text-[11px] font-bold tracking-[2px] disabled:opacity-50 hover:bg-red-700 transition-colors"
         >
-          {refreshing ? "Refreshing..." : "Refresh Data"}
+          {isRunning ? "REFRESHING..." : "REFRESH DATA →"}
         </button>
       </div>
-      {refreshStatus && (
-        <p className={`text-sm mt-2 ${refreshStatus.includes("failed") || refreshStatus.includes("Failed") ? "text-ufc-red" : "text-ufc-teal"}`}>
-          {refreshStatus}
-        </p>
+
+      {/* Refresh progress panel */}
+      {(isRunning ||
+        progress.status === "done" ||
+        progress.status === "error") && (
+        <div className="border border-ufc-border bg-ufc-dark p-4 mb-6">
+          <div className="w-full bg-ufc-darker h-2 mb-3 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-500 ease-out ${
+                progress.status === "error"
+                  ? "bg-ufc-red"
+                  : progress.status === "done"
+                    ? "bg-ufc-teal"
+                    : "bg-ufc-gold"
+              }`}
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+          <div className="space-y-1">
+            {STEP_NAMES.map((name, i) => {
+              const completed = progress.completedSteps.some((s) =>
+                s.startsWith(name)
+              );
+              const failed = progress.completedSteps.some(
+                (s) => s.startsWith(name) && s.includes("failed")
+              );
+              const isCurrent =
+                isRunning && progress.step === i + 1 && !completed;
+              return (
+                <div
+                  key={name}
+                  className="flex items-center gap-2 font-mono text-[11px]"
+                >
+                  {completed ? (
+                    <span className={failed ? "text-ufc-red" : "text-ufc-teal"}>
+                      {failed ? "✗" : "✓"}
+                    </span>
+                  ) : isCurrent ? (
+                    <span className="text-ufc-gold animate-pulse">●</span>
+                  ) : (
+                    <span className="text-ufc-gray-2">○</span>
+                  )}
+                  <span
+                    className={
+                      completed
+                        ? failed
+                          ? "text-ufc-red"
+                          : "text-ufc-gray-1"
+                        : isCurrent
+                          ? "text-white"
+                          : "text-ufc-gray-2"
+                    }
+                  >
+                    {name.toUpperCase()}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {progress.message && (
+            <p
+              className={`font-mono text-[11px] mt-3 ${
+                progress.status === "error" ? "text-ufc-red" : "text-ufc-teal"
+              }`}
+            >
+              {progress.message.toUpperCase()}
+            </p>
+          )}
+        </div>
       )}
 
-      {events.length === 0 ? (
-        <div className="text-center text-gray-500 py-16">
-          <p className="text-lg">No events loaded yet.</p>
-          <p className="text-sm mt-2">Hit &quot;Refresh Data&quot; to scrape the latest UFC events.</p>
+      {events.length === 0 && !isRunning ? (
+        <div className="text-center text-ufc-gray-2 py-16 font-mono">
+          <p className="text-base">NO EVENTS LOADED YET.</p>
+          <p className="text-xs mt-2">
+            HIT REFRESH DATA TO SCRAPE THE LATEST UFC EVENTS.
+          </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {events.map((event, i) => (
-            <EventCard key={event.id} {...event} isNext={i === 0} />
+        <>
+          {nextEvent && <EventHero {...nextEvent} />}
+          {restEvents.map((event, i) => (
+            <EventRow key={event.id} index={i + 2} {...event} />
           ))}
-        </div>
+        </>
       )}
     </div>
   );
