@@ -10,16 +10,22 @@ const config: Config = {
     extend: {
       colors: {
         ufc: {
-          black: "#111111",
-          dark: "#1a1a1a",
+          black: "#0a0a0a",
+          dark: "#0d0d0d",
+          darker: "#000000",
           border: "#333333",
+          "border-soft": "#1f1f1f",
           red: "#e63946",
           gold: "#b8860b",
           teal: "#4ecdc4",
+          "gray-1": "#888888",
+          "gray-2": "#666666",
         },
       },
       fontFamily: {
-        heading: ["var(--font-inter)", "system-ui", "sans-serif"],
+        display: ["var(--font-anton)", "Impact", "sans-serif"],
+        mono: ["var(--font-jetbrains-mono)", "ui-monospace", "monospace"],
+        body: ["var(--font-inter)", "system-ui", "sans-serif"],
       },
     },
   },
