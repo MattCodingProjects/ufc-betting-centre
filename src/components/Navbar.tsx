@@ -42,6 +42,9 @@ export default function Navbar() {
           <Link href="/" className={navLinkClass(isActive("/") && pathname === "/")}>
             EVENTS
           </Link>
+          <Link href="/parlay" className={navLinkClass(isActive("/parlay"))}>
+            PARLAY
+          </Link>
           <Link href="/critics" className={navLinkClass(isActive("/critics"))}>
             CRITICS
           </Link>
