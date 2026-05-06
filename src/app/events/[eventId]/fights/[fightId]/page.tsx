@@ -9,6 +9,7 @@ import RecommendedBet from "@/components/RecommendedBet";
 import CriticPicks from "@/components/CriticPicks";
 import TaleOfTheTape from "@/components/TaleOfTheTape";
 import SocialFeed from "@/components/SocialFeed";
+import SectionRule from "@/components/SectionRule";
 
 export default function FightDetailPage() {
   const params = useParams();
@@ -25,9 +26,23 @@ export default function FightDetailPage() {
     load();
   }, [eventId, fightId]);
 
-  if (!data) return <div className="text-gray-500 text-center py-16">Loading...</div>;
+  if (!data) {
+    return (
+      <div className="text-ufc-gray-2 text-center py-16 font-mono text-xs">
+        LOADING...
+      </div>
+    );
+  }
 
-  const { fighterA, fighterB, predictions, recommendedBets, socialPosts } = data;
+  const {
+    fighterA,
+    fighterB,
+    predictions,
+    recommendedBets,
+    socialPosts,
+    fight,
+    event,
+  } = data;
 
   const aiPrediction = predictions.find((p: any) => p.source_type === "ai");
   const criticPicks = predictions.filter((p: any) => p.source_type === "critic");
@@ -39,14 +54,46 @@ export default function FightDetailPage() {
     (p: any) => p.source_type === "ai" && p.picked_fighter_id === fighterB.id
   );
 
+  const aiPickedFighterId = aiPrediction?.picked_fighter_id ?? null;
+  const aiPickedName =
+    aiPickedFighterId === fighterA.id
+      ? fighterA.name
+      : aiPickedFighterId === fighterB.id
+        ? fighterB.name
+        : null;
+
+  const criticForA = criticPicks.filter(
+    (p: any) => p.picked_fighter_id === fighterA.id
+  ).length;
+  const criticForB = criticPicks.length - criticForA;
+  const criticConsensusName = criticForA >= criticForB ? fighterA.name : fighterB.name;
+  const criticMeta =
+    criticPicks.length > 0
+      ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensusName.toUpperCase()}`
+      : "NO PICKS YET";
+
+  const eventName = event?.name ?? "EVENT";
+  const weightClass = fight?.weight_class ?? "";
+  const cardLabel =
+    fight?.card_position === "main"
+      ? fight?.bout_order === 1
+        ? "MAIN EVENT"
+        : "MAIN CARD"
+      : "PRELIM";
+
   return (
     <div>
-      <Link
-        href={`/events/${eventId}`}
-        className="text-gray-500 hover:text-white text-sm transition-colors"
-      >
-        &larr; Back to Fight Card
-      </Link>
+      <div className="font-mono text-[11px] text-ufc-gray-2 tracking-[2px] mb-4">
+        <Link
+          href={`/events/${eventId}`}
+          className="hover:text-white transition-colors"
+        >
+          ← {eventName.toUpperCase()}
+        </Link>
+        {" / "}
+        {cardLabel}
+        {weightClass && ` · ${weightClass.toUpperCase()}`}
+      </div>
 
       <FighterHead2Head
         fighterA={fighterA}
@@ -55,32 +102,47 @@ export default function FightDetailPage() {
         probabilityB={aiProbB?.confidence ?? null}
       />
 
-      <div className="space-y-4 mt-6">
-        <AIPrediction
-          reasoning={aiPrediction?.reasoning ?? null}
-          confidence={aiPrediction?.confidence ?? null}
-          pickedFighterName={
-            aiPrediction
-              ? aiPrediction.picked_fighter_id === fighterA.id
-                ? fighterA.name
-                : fighterB.name
-              : null
-          }
-        />
+      <SectionRule
+        title="AI PREDICTION"
+        color="red"
+        meta={
+          aiPrediction
+            ? `CLAUDE · ${Math.round(aiPrediction.confidence * 100)}% CONFIDENCE`
+            : "PENDING"
+        }
+      />
+      <AIPrediction
+        reasoning={aiPrediction?.reasoning ?? null}
+        confidence={aiPrediction?.confidence ?? null}
+        pickedFighterName={aiPickedName}
+        methodOfVictory={aiPrediction?.method_of_victory ?? null}
+      />
 
-        <RecommendedBet bets={recommendedBets} />
+      <SectionRule
+        title="RECOMMENDED BETS"
+        color="gold"
+        meta={`${recommendedBets.length} PICKS`}
+      />
+      <RecommendedBet bets={recommendedBets} />
 
-        <CriticPicks
-          picks={criticPicks}
-          fighterAId={fighterA.id}
-          fighterAName={fighterA.name}
-          fighterBName={fighterB.name}
-        />
+      <SectionRule title="CRITIC PICKS" color="red" meta={criticMeta} />
+      <CriticPicks
+        picks={criticPicks}
+        fighterAId={fighterA.id}
+        fighterAName={fighterA.name}
+        fighterBName={fighterB.name}
+        aiPickedFighterId={aiPickedFighterId}
+      />
 
-        <TaleOfTheTape fighterA={fighterA} fighterB={fighterB} />
+      <SectionRule title="TALE OF THE TAPE" color="gray" meta="SIDE BY SIDE" />
+      <TaleOfTheTape fighterA={fighterA} fighterB={fighterB} />
 
-        <SocialFeed posts={socialPosts} />
-      </div>
+      <SectionRule
+        title="SOCIAL FEED"
+        color="gray"
+        meta={`${socialPosts.length} POSTS · X + REDDIT`}
+      />
+      <SocialFeed posts={socialPosts} />
     </div>
   );
 }
