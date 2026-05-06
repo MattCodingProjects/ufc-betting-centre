@@ -1,9 +1,25 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Anton, JetBrains_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const anton = Anton({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-anton",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  weight: ["400", "700", "800"],
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
+});
+
+const inter = Inter({
+  weight: ["400", "500", "700"],
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
 
 export const metadata: Metadata = {
   title: "UFC Betting Centre",
@@ -16,10 +32,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable}>
-      <body className="font-heading">
+    <html
+      lang="en"
+      className={`${anton.variable} ${jetbrainsMono.variable} ${inter.variable}`}
+    >
+      <body className="font-body bg-ufc-black text-white antialiased">
         <Navbar />
-        <main className="max-w-6xl mx-auto px-6 py-8">{children}</main>
+        <main className="max-w-6xl mx-auto px-7 py-7">{children}</main>
       </body>
     </html>
   );
