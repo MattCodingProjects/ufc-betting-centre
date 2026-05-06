@@ -97,7 +97,7 @@ Include 2-4 recommended bets. Be specific and analytical. The confidence values 
 
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-4-6",
             max_tokens=2000,
             messages=[{"role": "user", "content": prompt}],
         )
