@@ -16,6 +16,7 @@ interface EventData {
 export default function EventsPage() {
   const [events, setEvents] = useState<EventData[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
 
   async function loadEvents() {
     const res = await fetch("/api/events");
@@ -25,11 +26,25 @@ export default function EventsPage() {
 
   async function handleRefresh() {
     setRefreshing(true);
+    setRefreshStatus("Running scrapers...");
     try {
-      await fetch("/api/refresh", { method: "POST" });
+      const res = await fetch("/api/refresh", { method: "POST" });
+      const data = await res.json();
+      if (data.status === "complete") {
+        setRefreshStatus("All data updated successfully!");
+      } else {
+        const errors = data.results
+          .filter((r: any) => r.status === "error")
+          .map((r: any) => r.step)
+          .join(", ");
+        setRefreshStatus(`Partial update. Failed: ${errors}`);
+      }
       await loadEvents();
+    } catch {
+      setRefreshStatus("Refresh failed. Check console for errors.");
     } finally {
       setRefreshing(false);
+      setTimeout(() => setRefreshStatus(null), 5000);
     }
   }
 
@@ -49,6 +64,11 @@ export default function EventsPage() {
           {refreshing ? "Refreshing..." : "Refresh Data"}
         </button>
       </div>
+      {refreshStatus && (
+        <p className={`text-sm mt-2 ${refreshStatus.includes("failed") || refreshStatus.includes("Failed") ? "text-ufc-red" : "text-ufc-teal"}`}>
+          {refreshStatus}
+        </p>
+      )}
 
       {events.length === 0 ? (
         <div className="text-center text-gray-500 py-16">
