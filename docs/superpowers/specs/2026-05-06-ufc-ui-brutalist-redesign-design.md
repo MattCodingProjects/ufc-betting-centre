@@ -191,9 +191,10 @@ SECTION TITLE ━━━━━━━━━━━━━━━━━━━━━━
 - `src/app/events/[eventId]/page.tsx` — adjust layout to match new fight-card page
 - `src/app/events/[eventId]/fights/[fightId]/page.tsx` — adjust layout to match new fight-detail page
 
-### New shared component
+### New shared components
 
-- `src/components/SectionRule.tsx` — small reusable header used across detail pages
+- `src/components/SectionRule.tsx` — reusable section header (Anton title + colored rule + mono meta)
+- `src/components/FighterPhoto.tsx` — wraps `<img>` with the standard B&W filter; used by `<EventHero />`, `<HeadToHead />`, and any future fighter-photo surface
 
 ### No data changes
 
