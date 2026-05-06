@@ -4,32 +4,53 @@
 
 @layer base {
   body {
-    @apply bg-ufc-black text-gray-200 antialiased;
+    @apply bg-ufc-black text-white antialiased;
   }
 }
 
 @layer components {
-  .card {
-    @apply bg-ufc-dark border border-ufc-border rounded-lg p-4;
+  /* Photo treatment — single source for fighter B&W */
+  .bw-photo {
+    filter: grayscale(1) contrast(1.4) brightness(0.95);
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
   }
 
-  .card-section {
-    @apply bg-ufc-dark rounded-lg p-4 border-l-4;
+  /* Mono label utility — uppercase, letter-spaced */
+  .mono-label {
+    @apply font-mono text-[10px] uppercase tracking-[2px] text-ufc-gray-2;
   }
 
-  .label-text {
-    @apply text-xs font-bold uppercase tracking-widest;
+  /* Section rule — title + colored line + meta. Modifier classes set the line color. */
+  .section-rule {
+    @apply flex items-center gap-3 mt-9 mb-4;
+  }
+  .section-rule-line {
+    @apply flex-1 h-[2px] bg-ufc-red;
+  }
+  .section-rule-line-gold {
+    @apply flex-1 h-[2px] bg-ufc-gold;
+  }
+  .section-rule-line-gray {
+    @apply flex-1 h-[2px] bg-ufc-border;
   }
 
-  .vs-badge {
-    @apply text-ufc-red font-black text-lg;
+  /* Tale of the Tape stat row */
+  .stat-row {
+    @apply grid grid-cols-[1fr_80px_1fr] items-center py-2 border-b border-ufc-border-soft font-mono text-[13px];
   }
-
-  .probability-positive {
+  .stat-row > .stat-a {
+    @apply text-right text-white;
+  }
+  .stat-row > .stat-label {
+    @apply text-center text-ufc-gray-2 text-[10px] tracking-[2px];
+  }
+  .stat-row > .stat-b {
+    @apply text-left text-white;
+  }
+  .stat-row .winner {
     @apply text-ufc-teal font-bold;
-  }
-
-  .probability-negative {
-    @apply text-ufc-red font-bold;
   }
 }
