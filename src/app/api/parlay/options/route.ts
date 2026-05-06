@@ -26,6 +26,45 @@ interface RecBetRow {
   reasoning: string;
 }
 
+function inversePick(pick: string): string | null {
+  const lower = pick.toLowerCase();
+
+  // "Fight does not go the distance" / "doesn't go the distance" → "Fight goes the distance"
+  if (/(does not|doesn'?t|won'?t|will not) (go|reach) the distance/i.test(pick)) {
+    return "Fight goes the distance";
+  }
+  // "Fight goes the distance" / "Goes to decision" → inverse
+  if (/(goes? (to|the) (distance|decision)|fight goes the distance)/i.test(pick)) {
+    return "Fight does NOT go the distance";
+  }
+
+  // "Over N.5 rounds" → "Under N.5 rounds" and vice versa
+  const overMatch = pick.match(/^over\s+([\d.]+)(\s+rounds?)?$/i);
+  if (overMatch) {
+    return `Under ${overMatch[1]}${overMatch[2] ?? ""}`;
+  }
+  const underMatch = pick.match(/^under\s+([\d.]+)(\s+rounds?)?$/i);
+  if (underMatch) {
+    return `Over ${underMatch[1]}${underMatch[2] ?? ""}`;
+  }
+
+  // Inline "Over N.5" / "Under N.5" embedded in longer text
+  const overInline = pick.match(/\bover\s+([\d.]+)\b/i);
+  if (overInline && !pick.match(/under/i)) {
+    return pick.replace(/\bover\s+([\d.]+)\b/i, `Under ${overInline[1]}`);
+  }
+  const underInline = pick.match(/\bunder\s+([\d.]+)\b/i);
+  if (underInline && !pick.match(/over/i)) {
+    return pick.replace(/\bunder\s+([\d.]+)\b/i, `Over ${underInline[1]}`);
+  }
+
+  // Generic Yes/No
+  if (/^yes$/i.test(lower.trim())) return "No";
+  if (/^no$/i.test(lower.trim())) return "Yes";
+
+  return null;
+}
+
 export async function GET() {
   const db = getDb();
 
@@ -109,6 +148,17 @@ export async function GET() {
         confidence: bet.confidence,
         source: "Claude recommendation",
       });
+
+      const inverse = inversePick(bet.pick);
+      if (inverse) {
+        markets.push({
+          id: `rec-${bet.id}-inv`,
+          category: bet.bet_type.toUpperCase(),
+          label: inverse,
+          confidence: Math.max(0.01, Math.min(0.99, 1 - bet.confidence)),
+          source: "Inverse of Claude recommendation",
+        });
+      }
     }
 
     return {
