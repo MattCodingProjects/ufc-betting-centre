@@ -1,8 +1,10 @@
 import Link from "next/link";
 
-interface FightRowProps {
+interface Props {
   id: number;
   eventId: number;
+  index?: number;
+  contextLabel?: string;
   fighterAName: string;
   fighterARecord: string;
   fighterAProbability: number | null;
@@ -10,11 +12,16 @@ interface FightRowProps {
   fighterBRecord: string;
   fighterBProbability: number | null;
   weightClass: string;
+  recommendedBetPick?: string | null;
+  recommendedBetConfidence?: number | null;
+  variant?: "full" | "compact";
 }
 
 export default function FightRow({
   id,
   eventId,
+  index,
+  contextLabel,
   fighterAName,
   fighterARecord,
   fighterAProbability,
@@ -22,39 +29,134 @@ export default function FightRow({
   fighterBRecord,
   fighterBProbability,
   weightClass,
-}: FightRowProps) {
-  const probA = fighterAProbability ? Math.round(fighterAProbability * 100) : null;
-  const probB = fighterBProbability ? Math.round(fighterBProbability * 100) : null;
-  const aFavored = probA && probB ? probA >= probB : null;
+  recommendedBetPick = null,
+  recommendedBetConfidence = null,
+  variant = "full",
+}: Props) {
+  const probA = fighterAProbability
+    ? Math.round(fighterAProbability * 100)
+    : null;
+  const probB = fighterBProbability
+    ? Math.round(fighterBProbability * 100)
+    : null;
+  const aFavored = probA !== null && probB !== null ? probA >= probB : null;
+
+  if (variant === "compact") {
+    const showProb = aFavored === null ? null : aFavored ? probA : probB;
+    return (
+      <Link href={`/events/${eventId}/fights/${id}`}>
+        <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-5 py-3.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-4 hover:border-ufc-red transition-colors cursor-pointer">
+          {index !== undefined && (
+            <span className="font-mono text-[10px] text-ufc-gray-2">
+              {String(index).padStart(2, "0")}
+            </span>
+          )}
+          <div className="flex items-center gap-3">
+            <span
+              className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
+            >
+              {fighterAName.toUpperCase()}
+            </span>
+            <span className="font-mono text-[10px] text-ufc-red">VS</span>
+            <span
+              className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
+            >
+              {fighterBName.toUpperCase()}
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-ufc-gray-2">
+            {weightClass.toUpperCase()}
+          </span>
+          {showProb !== null ? (
+            <span className="font-display text-[22px] text-ufc-teal leading-none">
+              {showProb}%
+            </span>
+          ) : (
+            <span className="font-mono text-[10px] text-ufc-gray-2">—</span>
+          )}
+          <span className="text-ufc-red font-display text-lg">→</span>
+        </div>
+      </Link>
+    );
+  }
 
   return (
     <Link href={`/events/${eventId}/fights/${id}`}>
-      <div className="card cursor-pointer hover:border-ufc-red/50 transition-colors flex items-center justify-between">
-        <div className="flex-1 text-center">
-          <p className="font-bold text-white text-sm">{fighterAName}</p>
-          <p className="text-gray-500 text-xs">{fighterARecord}</p>
-          {probA !== null && (
-            <p className={`font-bold text-lg ${aFavored ? "probability-positive" : "probability-negative"}`}>
-              {probA}%
-            </p>
-          )}
+      <div className="border-2 border-white bg-ufc-dark mb-2.5 hover:border-ufc-red transition-colors cursor-pointer">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
+          <div className="p-5 border-r-2 border-ufc-border-soft">
+            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+              {contextLabel
+                ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
+                : weightClass.toUpperCase()}
+            </div>
+            <div className="font-display text-3xl text-white leading-[0.95] mt-1.5">
+              {fighterAName.toUpperCase()}
+            </div>
+            <div className="font-mono text-[10px] text-ufc-gray-1 mt-0.5">
+              {fighterARecord}
+            </div>
+            {probA !== null ? (
+              <div
+                className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+              >
+                {probA}
+                <span className="text-4xl">%</span>
+              </div>
+            ) : (
+              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5">
+                NO PREDICTION
+              </div>
+            )}
+          </div>
+          <div className="flex items-center justify-center px-3.5 bg-ufc-darker">
+            <div className="text-ufc-red font-display text-2xl">VS</div>
+          </div>
+          <div className="p-5 text-right">
+            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+              &nbsp;
+            </div>
+            <div className="font-display text-3xl text-white leading-[0.95] mt-1.5">
+              {fighterBName.toUpperCase()}
+            </div>
+            <div className="font-mono text-[10px] text-ufc-gray-1 mt-0.5">
+              {fighterBRecord}
+            </div>
+            {probB !== null ? (
+              <div
+                className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+              >
+                {probB}
+                <span className="text-4xl">%</span>
+              </div>
+            ) : (
+              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5">
+                NO PREDICTION
+              </div>
+            )}
+          </div>
         </div>
-        <div className="px-4">
-          <span className="vs-badge">VS</span>
-          {weightClass && (
-            <p className="text-gray-600 text-xs text-center mt-1">{weightClass}</p>
-          )}
-        </div>
-        <div className="flex-1 text-center">
-          <p className="font-bold text-white text-sm">{fighterBName}</p>
-          <p className="text-gray-500 text-xs">{fighterBRecord}</p>
-          {probB !== null && (
-            <p className={`font-bold text-lg ${!aFavored ? "probability-positive" : "probability-negative"}`}>
-              {probB}%
-            </p>
-          )}
-        </div>
-        <span className="text-gray-600 text-xl ml-4">&rarr;</span>
+        {recommendedBetPick && (
+          <div className="border-t-2 border-ufc-border-soft px-5 py-3 flex justify-between items-center bg-[#0f0f0f]">
+            <div>
+              <div className="font-mono text-[9px] text-ufc-gold tracking-[2px]">
+                RECOMMENDED BET
+              </div>
+              <div className="font-display text-lg text-white mt-0.5">
+                {recommendedBetPick.toUpperCase()}
+              </div>
+            </div>
+            <div className="flex items-center gap-3.5">
+              {recommendedBetConfidence !== null &&
+                recommendedBetConfidence !== undefined && (
+                  <div className="font-mono text-2xl text-ufc-teal font-extrabold">
+                    {Math.round(recommendedBetConfidence * 100)}%
+                  </div>
+                )}
+              <div className="text-ufc-red font-display text-2xl">→</div>
+            </div>
+          </div>
+        )}
       </div>
     </Link>
   );
