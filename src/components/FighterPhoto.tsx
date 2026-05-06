@@ -2,9 +2,15 @@ interface Props {
   src: string | null;
   alt: string;
   className?: string;
+  inColor?: boolean;
 }
 
-export default function FighterPhoto({ src, alt, className }: Props) {
+export default function FighterPhoto({
+  src,
+  alt,
+  className,
+  inColor = false,
+}: Props) {
   if (!src) {
     return (
       <div
@@ -18,7 +24,7 @@ export default function FighterPhoto({ src, alt, className }: Props) {
     <img
       src={src}
       alt={alt}
-      className={`bw-photo ${className ?? ""}`}
+      className={`${inColor ? "color-photo" : "bw-photo"} ${className ?? ""}`}
     />
   );
 }
