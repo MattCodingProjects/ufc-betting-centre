@@ -102,11 +102,14 @@ export default function EventsPage() {
                 name: data.name,
               }));
             } else if (data.type === "step_complete") {
+              const errorTail = data.error
+                ? ` — ${String(data.error).split("\n").slice(-3).join(" | ")}`
+                : "";
               setProgress((prev) => ({
                 ...prev,
                 completedSteps: [
                   ...prev.completedSteps,
-                  `${data.name}: ${data.status === "success" ? "done" : "failed"}`,
+                  `${data.name}: ${data.status === "success" ? "done" : "failed"}${errorTail}`,
                 ],
               }));
             } else if (data.type === "done") {
@@ -210,41 +213,50 @@ export default function EventsPage() {
           </div>
           <div className="space-y-1">
             {STEP_NAMES.map((name, i) => {
-              const completed = progress.completedSteps.some((s) =>
+              const stepEntry = progress.completedSteps.find((s) =>
                 s.startsWith(name)
               );
-              const failed = progress.completedSteps.some(
-                (s) => s.startsWith(name) && s.includes("failed")
-              );
+              const completed = !!stepEntry;
+              const failed = !!stepEntry && stepEntry.includes("failed");
+              const errorTail =
+                failed && stepEntry?.includes(" — ")
+                  ? stepEntry.slice(stepEntry.indexOf(" — ") + 3)
+                  : null;
               const isCurrent =
                 isRunning && progress.step === i + 1 && !completed;
               return (
-                <div
-                  key={name}
-                  className="flex items-center gap-2 font-mono text-[11px]"
-                >
-                  {completed ? (
-                    <span className={failed ? "text-ufc-red" : "text-ufc-teal"}>
-                      {failed ? "✗" : "✓"}
+                <div key={name} className="font-mono text-[11px]">
+                  <div className="flex items-center gap-2">
+                    {completed ? (
+                      <span
+                        className={failed ? "text-ufc-red" : "text-ufc-teal"}
+                      >
+                        {failed ? "✗" : "✓"}
+                      </span>
+                    ) : isCurrent ? (
+                      <span className="text-ufc-gold animate-pulse">●</span>
+                    ) : (
+                      <span className="text-ufc-gray-2">○</span>
+                    )}
+                    <span
+                      className={
+                        completed
+                          ? failed
+                            ? "text-ufc-red"
+                            : "text-ufc-gray-1"
+                          : isCurrent
+                            ? "text-white"
+                            : "text-ufc-gray-2"
+                      }
+                    >
+                      {name.toUpperCase()}
                     </span>
-                  ) : isCurrent ? (
-                    <span className="text-ufc-gold animate-pulse">●</span>
-                  ) : (
-                    <span className="text-ufc-gray-2">○</span>
+                  </div>
+                  {errorTail && (
+                    <div className="text-ufc-red/80 ml-5 mt-0.5 text-[10px] break-all">
+                      {errorTail}
+                    </div>
                   )}
-                  <span
-                    className={
-                      completed
-                        ? failed
-                          ? "text-ufc-red"
-                          : "text-ufc-gray-1"
-                        : isCurrent
-                          ? "text-white"
-                          : "text-ufc-gray-2"
-                    }
-                  >
-                    {name.toUpperCase()}
-                  </span>
                 </div>
               );
             })}

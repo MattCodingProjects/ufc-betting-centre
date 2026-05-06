@@ -43,7 +43,8 @@ export async function POST() {
             [step.script],
             {
               cwd: scraperDir,
-              timeout: 300000,
+              timeout: 600000,
+              maxBuffer: 16 * 1024 * 1024,
               env: {
                 ...process.env,
                 PYTHONPATH: scraperDir,
