@@ -12,6 +12,12 @@ interface EventData {
   location: string;
   main_event: string | null;
   fight_count: number;
+  fighter_a_name?: string | null;
+  fighter_b_name?: string | null;
+  fighter_a_photo?: string | null;
+  fighter_b_photo?: string | null;
+  ai_pick_count?: number;
+  recommended_bet_count?: number;
 }
 
 interface RefreshProgress {

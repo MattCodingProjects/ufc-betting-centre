@@ -14,7 +14,25 @@ export async function GET() {
          JOIN fighters fb ON f.fighter_b_id = fb.id
          WHERE f.event_id = e.id
          ORDER BY f.bout_order DESC
-         LIMIT 1) as main_event
+         LIMIT 1) as main_event,
+        (SELECT fa.name FROM fights f
+         JOIN fighters fa ON f.fighter_a_id = fa.id
+         WHERE f.event_id = e.id ORDER BY f.bout_order DESC LIMIT 1) as fighter_a_name,
+        (SELECT fb.name FROM fights f
+         JOIN fighters fb ON f.fighter_b_id = fb.id
+         WHERE f.event_id = e.id ORDER BY f.bout_order DESC LIMIT 1) as fighter_b_name,
+        (SELECT fa.photo_url FROM fights f
+         JOIN fighters fa ON f.fighter_a_id = fa.id
+         WHERE f.event_id = e.id ORDER BY f.bout_order DESC LIMIT 1) as fighter_a_photo,
+        (SELECT fb.photo_url FROM fights f
+         JOIN fighters fb ON f.fighter_b_id = fb.id
+         WHERE f.event_id = e.id ORDER BY f.bout_order DESC LIMIT 1) as fighter_b_photo,
+        (SELECT COUNT(*) FROM predictions p
+         JOIN fights f ON p.fight_id = f.id
+         WHERE f.event_id = e.id AND p.source_type = 'ai') as ai_pick_count,
+        (SELECT COUNT(*) FROM recommended_bets rb
+         JOIN fights f ON rb.fight_id = f.id
+         WHERE f.event_id = e.id) as recommended_bet_count
        FROM events e
        WHERE e.date >= date('now', '-1 day')
        ORDER BY e.date ASC`
