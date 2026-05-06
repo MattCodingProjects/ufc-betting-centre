@@ -42,7 +42,11 @@ export default function FighterHead2Head({
         {/* Fighter A */}
         <div className="grid grid-cols-[200px_1fr] border-r-2 border-ufc-border-soft">
           <div className="bg-ufc-darker h-[240px] overflow-hidden">
-            <FighterPhoto src={fighterA.photo_url} alt={fighterA.name} />
+            <FighterPhoto
+              src={fighterA.photo_url}
+              alt={fighterA.name}
+              inColor={aFavored === true}
+            />
           </div>
           <div className="p-5">
             <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
@@ -111,7 +115,11 @@ export default function FighterHead2Head({
             )}
           </div>
           <div className="bg-ufc-darker h-[240px] overflow-hidden">
-            <FighterPhoto src={fighterB.photo_url} alt={fighterB.name} />
+            <FighterPhoto
+              src={fighterB.photo_url}
+              alt={fighterB.name}
+              inColor={aFavored === false}
+            />
           </div>
         </div>
       </div>
