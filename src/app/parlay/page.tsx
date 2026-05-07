@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 interface Market {
   id: string;
@@ -88,18 +91,32 @@ const STATUS_BADGE: Record<LegStatus, { label: string; cls: string } | null> = {
 
 export default function ParlayPage() {
   const [options, setOptions] = useState<FightOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [legs, setLegs] = useState<Leg[]>([]);
   const [results, setResults] = useState<FightResult[]>([]);
   const [selectedFightId, setSelectedFightId] = useState<number | null>(null);
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
+  async function fetchOptions() {
+    setLoading(true);
+    setError(false);
+    try {
+      const r = await fetch("/api/parlay/options");
+      if (!r.ok) throw new Error("not ok");
+      const data = await r.json();
+      setOptions(data);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   // Load options + persisted legs
   useEffect(() => {
-    fetch("/api/parlay/options")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => setOptions(data))
-      .catch(() => setOptions([]));
+    fetchOptions();
 
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -108,6 +125,7 @@ export default function ParlayPage() {
       // ignore
     }
     setLoaded(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist legs
@@ -235,7 +253,7 @@ export default function ParlayPage() {
   return (
     <div>
       <div className="border-b border-ufc-border pb-3.5 mb-6">
-        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+        <div className="text-label-sm font-mono text-ufc-gray-2">
           [ TOOL ]
         </div>
         <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
@@ -246,22 +264,22 @@ export default function ParlayPage() {
       {/* Combined probability hero */}
       <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-[1.4fr_1fr]">
         <div className="p-6 border-r-2 border-ufc-border-soft">
-          <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
+          <div className="text-label-sm font-mono text-ufc-gold">
             COMBINED PROBABILITY
           </div>
           <div
-            className={`font-display text-[120px] leading-[0.85] tracking-tighter mt-1 ${legs.length === 0 ? "text-ufc-gray-2" : probColor}`}
+            className={`font-display text-[120px] leading-[0.85] tracking-tighter mt-1 tabular-nums ${legs.length === 0 ? "text-ufc-gray-2" : probColor}`}
           >
             {legs.length === 0 ? "—" : probPercent}
             {legs.length > 0 && <span className="text-[56px]">%</span>}
           </div>
-          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-1">
+          <div className="text-label-sm font-mono text-ufc-gray-2 mt-1">
             {legs.length === 0
               ? "ADD LEGS TO BUILD YOUR PARLAY"
               : `${legs.length} LEG${legs.length === 1 ? "" : "S"} · INDEPENDENT EVENTS`}
           </div>
           {legs.length > 0 && parlayStatus !== "pending" && (
-            <div className="font-mono text-[10px] tracking-[2px] mt-2">
+            <div className="text-label-sm font-mono mt-2">
               {parlayStatus === "won" && (
                 <span className="text-green-400">PARLAY HIT ✓</span>
               )}
@@ -277,13 +295,13 @@ export default function ParlayPage() {
           )}
         </div>
         <div className="bg-ufc-darker p-6 flex flex-col justify-center">
-          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+          <div className="text-label-sm font-mono text-ufc-gray-2">
             IMPLIED ODDS
           </div>
-          <div className="font-display text-[64px] text-white leading-[0.9] mt-1 tracking-tighter">
+          <div className="font-display text-[64px] text-white leading-[0.9] mt-1 tracking-tighter tabular-nums">
             {americanOdds ?? "—"}
           </div>
-          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-2">
+          <div className="text-label-sm font-mono text-ufc-gray-2 mt-2">
             FAIR-LINE PRICE · NO VIG
           </div>
         </div>
@@ -291,66 +309,77 @@ export default function ParlayPage() {
 
       {/* Add leg form */}
       <div className="border border-ufc-border bg-ufc-dark mb-6 p-5">
-        <div className="font-mono text-[10px] text-ufc-gold tracking-[2px] mb-3">
+        <div className="text-label-sm font-mono text-ufc-gold mb-3">
           ADD LEG
         </div>
-        <div className="grid grid-cols-[1.5fr_1.5fr_auto] gap-2.5">
-          <select
-            value={selectedFightId ?? ""}
-            onChange={(e) => {
-              setSelectedFightId(e.target.value ? Number(e.target.value) : null);
-              setSelectedMarketId(null);
-            }}
-            className="bg-ufc-darker border border-ufc-border text-white font-mono text-[12px] px-3 py-2.5 focus:border-ufc-red focus:outline-none"
-          >
-            <option value="">SELECT FIGHT...</option>
-            {options.map((o) => (
-              <option key={o.fightId} value={o.fightId}>
-                {o.eventName.toUpperCase()} —{" "}
-                {o.fighterAName.toUpperCase()} VS {o.fighterBName.toUpperCase()}
+        {loading ? (
+          <Skeleton kind="row" count={8} />
+        ) : error ? (
+          <ErrorState
+            title="Couldn't load parlay options"
+            body="The parlay API returned an error."
+            retry={fetchOptions}
+          />
+        ) : options.length === 0 ? (
+          <EmptyState
+            label="NO BETS AVAILABLE"
+            title="The book hasn't opened"
+            body="Run the analysis pipeline to populate parlay options."
+          />
+        ) : (
+          <div className="grid grid-cols-[1.5fr_1.5fr_auto] gap-2.5">
+            <select
+              value={selectedFightId ?? ""}
+              onChange={(e) => {
+                setSelectedFightId(e.target.value ? Number(e.target.value) : null);
+                setSelectedMarketId(null);
+              }}
+              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red focus:outline-none"
+            >
+              <option value="">SELECT FIGHT...</option>
+              {options.map((o) => (
+                <option key={o.fightId} value={o.fightId}>
+                  {o.eventName.toUpperCase()} —{" "}
+                  {o.fighterAName.toUpperCase()} VS {o.fighterBName.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            <select
+              value={selectedMarketId ?? ""}
+              onChange={(e) => setSelectedMarketId(e.target.value || null)}
+              disabled={!selectedFight}
+              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red focus:outline-none disabled:opacity-50"
+            >
+              <option value="">
+                {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
               </option>
-            ))}
-          </select>
-          <select
-            value={selectedMarketId ?? ""}
-            onChange={(e) => setSelectedMarketId(e.target.value || null)}
-            disabled={!selectedFight}
-            className="bg-ufc-darker border border-ufc-border text-white font-mono text-[12px] px-3 py-2.5 focus:border-ufc-red focus:outline-none disabled:opacity-50"
-          >
-            <option value="">
-              {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
-            </option>
-            {selectedFight?.markets.map((m) => (
-              <option key={m.id} value={m.id}>
-                [{m.category}] {m.label.toUpperCase()} ·{" "}
-                {Math.round(m.confidence * 100)}%
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={addLeg}
-            disabled={!selectedFight || !selectedMarketId}
-            className="bg-ufc-red text-white px-5 py-2.5 font-mono text-[11px] font-bold tracking-[2px] disabled:opacity-50 hover:bg-red-700 transition-colors"
-          >
-            ADD →
-          </button>
-        </div>
-        {options.length === 0 && (
-          <div className="font-mono text-[10px] text-ufc-gray-2 mt-3">
-            NO FIGHTS WITH PREDICTIONS AVAILABLE. RUN REFRESH DATA ON THE EVENTS PAGE.
+              {selectedFight?.markets.map((m) => (
+                <option key={m.id} value={m.id}>
+                  [{m.category}] {m.label.toUpperCase()} ·{" "}
+                  {Math.round(m.confidence * 100)}%
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={addLeg}
+              disabled={!selectedFight || !selectedMarketId}
+              className="bg-ufc-red text-white px-5 py-2.5 font-mono text-label-md font-bold disabled:opacity-50 hover:bg-red-700 transition-colors"
+            >
+              ADD →
+            </button>
           </div>
         )}
       </div>
 
       {/* Legs list */}
       <div className="flex justify-between items-center mb-3">
-        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+        <div className="text-label-sm font-mono text-ufc-gray-2">
           {legs.length} LEG{legs.length === 1 ? "" : "S"} ON SLIP
         </div>
         {legs.length > 0 && (
           <button
             onClick={clearAll}
-            className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] hover:text-ufc-red transition-colors"
+            className="text-label-sm font-mono text-ufc-gray-2 hover:text-ufc-red transition-colors"
           >
             CLEAR ALL ✗
           </button>
@@ -358,7 +387,7 @@ export default function ParlayPage() {
       </div>
 
       {legs.length === 0 ? (
-        <div className="border border-ufc-border bg-ufc-dark p-8 text-center font-mono text-xs text-ufc-gray-2">
+        <div className="border border-ufc-border bg-ufc-dark p-8 text-center text-body-sm font-mono text-ufc-gray-2">
           NO LEGS YET.
         </div>
       ) : (
@@ -369,42 +398,42 @@ export default function ParlayPage() {
               key={leg.legId}
               className={`border bg-ufc-dark mb-1.5 px-5 py-4 grid grid-cols-[auto_1fr_auto_auto_auto_auto] items-center gap-5 transition-colors ${STATUS_BORDER_CLASS[status]}`}
             >
-              <span className="font-mono text-[10px] text-ufc-gray-2">
+              <span className="text-label-sm font-mono text-ufc-gray-2">
                 {String(i + 1).padStart(2, "0")}
               </span>
               <div>
                 <div
-                  className={`font-display text-xl leading-none tracking-wide transition-colors ${STATUS_TEXT_CLASS[status]}`}
+                  className={`font-display text-display-sm leading-none tracking-wide transition-colors ${STATUS_TEXT_CLASS[status]}`}
                 >
                   {leg.label.toUpperCase()}
                 </div>
-                <div className="font-mono text-[10px] text-ufc-gray-2 mt-1">
+                <div className="text-label-sm font-mono text-ufc-gray-2 mt-1">
                   [{leg.category}] · {leg.matchup.toUpperCase()} ·{" "}
                   {leg.eventName.toUpperCase()}
                 </div>
               </div>
-              <span className="font-mono text-[10px] text-ufc-gray-2">
+              <span className="text-label-sm font-mono text-ufc-gray-2">
                 {leg.category}
               </span>
               {badge ? (
                 <span
-                  className={`font-mono text-[10px] font-bold tracking-[2px] px-2 py-[3px] ${badge.cls}`}
+                  className={`text-label-sm font-mono font-bold px-2 py-[3px] ${badge.cls}`}
                 >
                   {badge.label}
                 </span>
               ) : (
-                <span className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+                <span className="text-label-sm font-mono text-ufc-gray-2">
                   PENDING
                 </span>
               )}
               <span
-                className={`font-display text-2xl leading-none transition-colors ${STATUS_PERCENT_CLASS[status]}`}
+                className={`font-display text-2xl leading-none transition-colors tabular-nums ${STATUS_PERCENT_CLASS[status]}`}
               >
                 {Math.round(leg.confidence * 100)}%
               </span>
               <button
                 onClick={() => removeLeg(leg.legId)}
-                className="text-ufc-gray-2 hover:text-ufc-red font-display text-xl transition-colors"
+                className="text-ufc-gray-2 hover:text-ufc-red font-display text-display-sm transition-colors"
                 title="Remove leg"
               >
                 ✗
