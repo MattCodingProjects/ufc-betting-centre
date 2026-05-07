@@ -302,7 +302,7 @@ export default function CriticsHubPage() {
                             idx % 4 !== 3 ? "border-r" : ""
                           } border-b`}
                         >
-                          <div className="font-mono text-label-xs text-ufc-gray-2 tracking-[2px] truncate">
+                          <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
                             {c.toUpperCase()}
                           </div>
                           <div
