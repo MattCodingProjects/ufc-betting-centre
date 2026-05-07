@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import FighterHead2Head from "@/components/FighterHead2Head";
@@ -10,27 +10,63 @@ import CriticPicks from "@/components/CriticPicks";
 import TaleOfTheTape from "@/components/TaleOfTheTape";
 import SocialFeed from "@/components/SocialFeed";
 import SectionRule from "@/components/SectionRule";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 export default function FightDetailPage() {
   const params = useParams();
   const eventId = params.eventId;
   const fightId = params.fightId;
   const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
       const res = await fetch(`/api/events/${eventId}/fights/${fightId}`);
+      if (!res.ok && res.status !== 404) throw new Error("fetch failed");
       const json = await res.json();
       setData(json);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
     }
-    load();
   }, [eventId, fightId]);
 
-  if (!data) {
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (loading) {
     return (
-      <div className="text-ufc-gray-2 text-center py-16 font-mono text-xs">
-        LOADING...
+      <div className="space-y-6">
+        <Skeleton kind="card" count={1} />
+        <Skeleton kind="row" count={8} />
       </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        title="Couldn't load fight"
+        body="The fight API returned an error."
+        retry={load}
+      />
+    );
+  }
+
+  if (!data || data.error) {
+    return (
+      <EmptyState
+        label="NO FIGHT"
+        title="That fight isn't in the database"
+        body="It may not have been scraped yet, or the ID is wrong."
+      />
     );
   }
 
@@ -83,10 +119,10 @@ export default function FightDetailPage() {
 
   return (
     <div>
-      <div className="font-mono text-[11px] text-ufc-gray-2 tracking-[2px] mb-4">
+      <div className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link
           href={`/events/${eventId}`}
-          className="hover:text-white transition-colors"
+          className="transition-colors duration-fast ease-mech hover:text-white"
         >
           ← {eventName.toUpperCase()}
         </Link>
