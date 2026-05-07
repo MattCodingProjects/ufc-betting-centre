@@ -36,9 +36,9 @@ export default function PredictionAccuracy() {
         : "text-ufc-red";
 
   return (
-    <div className="border-2 border-white bg-ufc-dark mb-5 grid grid-cols-[1.4fr_1fr]">
+    <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-[1.4fr_1fr]">
       <div className="p-6 border-r-2 border-ufc-border-soft">
-        <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
+        <div className="font-mono text-label-sm text-ufc-gold">
           AI PREDICTION ACCURACY
         </div>
         <div
@@ -49,14 +49,14 @@ export default function PredictionAccuracy() {
         </div>
       </div>
       <div className="bg-ufc-darker p-6 flex flex-col justify-center">
-        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+        <div className="font-mono text-label-sm text-ufc-gray-2">
           FIGHTS RESOLVED
         </div>
         <div className="font-display text-[64px] text-white leading-[0.9] mt-1 tracking-tighter">
           {data.correct}
           <span className="text-ufc-gray-2 text-[36px]">/{data.total}</span>
         </div>
-        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-2">
+        <div className="font-mono text-label-sm text-ufc-gray-2 mt-2">
           {noData
             ? "AWAITING FIRST RESULTS"
             : `${data.correct} CORRECT · ${data.total - data.correct} MISSED`}
