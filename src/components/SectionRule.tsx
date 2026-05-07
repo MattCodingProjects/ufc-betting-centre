@@ -14,12 +14,12 @@ export default function SectionRule({ title, meta, color = "red" }: Props) {
 
   return (
     <div className="section-rule">
-      <span className="text-display-sm text-white">
+      <span className="font-display text-display-sm text-white">
         {title}
       </span>
       <span className={lineClass} />
       {meta && (
-        <span className="text-label-sm text-ufc-gray-2">
+        <span className="font-mono text-label-sm text-ufc-gray-2">
           {meta}
         </span>
       )}
