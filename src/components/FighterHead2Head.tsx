@@ -49,32 +49,32 @@ export default function FighterHead2Head({
             />
           </div>
           <div className="p-5">
-            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+            <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabelA.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterA.id}`}>
-              <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold transition-colors">
+              <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterA.name.toUpperCase()}
               </div>
             </Link>
-            <div className="font-mono text-[11px] text-ufc-gray-1 mt-0.5">
+            <div className="font-mono text-body-sm text-ufc-gray-1 mt-0.5">
               {record(fighterA)}
               {fighterA.nickname && ` · ${fighterA.nickname.toUpperCase()}`}
             </div>
             {probA !== null ? (
               <>
                 <div
-                  className={`font-display text-[90px] leading-[0.85] mt-3.5 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
                 >
                   {probA}
                   <span className="text-[42px]">%</span>
                 </div>
-                <div className="font-mono text-[10px] text-ufc-gray-2 mt-1.5 tracking-wider">
+                <div className="font-mono text-label-sm text-ufc-gray-2 mt-1.5">
                   AI WIN PROBABILITY
                 </div>
               </>
             ) : (
-              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5 tracking-wider">
+              <div className="font-mono text-label-sm text-ufc-gray-2 mt-4">
                 NO PREDICTION
               </div>
             )}
@@ -84,32 +84,32 @@ export default function FighterHead2Head({
         {/* Fighter B */}
         <div className="grid grid-cols-[1fr_200px]">
           <div className="p-5 text-right">
-            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+            <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabelB.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterB.id}`}>
-              <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold transition-colors">
+              <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterB.name.toUpperCase()}
               </div>
             </Link>
-            <div className="font-mono text-[11px] text-ufc-gray-1 mt-0.5">
+            <div className="font-mono text-body-sm text-ufc-gray-1 mt-0.5">
               {record(fighterB)}
               {fighterB.nickname && ` · ${fighterB.nickname.toUpperCase()}`}
             </div>
             {probB !== null ? (
               <>
                 <div
-                  className={`font-display text-[90px] leading-[0.85] mt-3.5 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}
                 >
                   {probB}
                   <span className="text-[42px]">%</span>
                 </div>
-                <div className="font-mono text-[10px] text-ufc-gray-2 mt-1.5 tracking-wider">
+                <div className="font-mono text-label-sm text-ufc-gray-2 mt-1.5">
                   AI WIN PROBABILITY
                 </div>
               </>
             ) : (
-              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5 tracking-wider">
+              <div className="font-mono text-label-sm text-ufc-gray-2 mt-4">
                 NO PREDICTION
               </div>
             )}
