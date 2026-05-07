@@ -22,7 +22,7 @@ export default function CriticPicks({
 }: Props) {
   if (picks.length === 0) {
     return (
-      <p className="font-mono text-xs text-ufc-gray-2">
+      <p className="font-mono text-label-sm text-ufc-gray-2">
         NO CRITIC PICKS AVAILABLE YET.
       </p>
     );
@@ -39,16 +39,16 @@ export default function CriticPicks({
         return (
           <div
             key={`${pick.source_name}-${i}`}
-            className="grid grid-cols-[140px_1fr_100px] items-center px-4 py-3 border-b border-ufc-border-soft last:border-b-0"
+            className="grid grid-cols-[140px_1fr_100px] items-center px-4 py-3 border-b border-ufc-border-soft last:border-b-0 transition-colors duration-tap"
           >
-            <div className="font-display text-sm text-white tracking-wider">
+            <div className="font-display text-body text-white">
               {pick.source_name.toUpperCase()}
             </div>
-            <div className="font-body italic text-[13px] text-ufc-gray-1">
+            <div className="font-body italic text-body text-ufc-gray-1">
               {pick.reasoning ? `"${pick.reasoning}"` : ""}
             </div>
             <div
-              className={`font-mono text-[11px] text-right ${pickColor} font-bold`}
+              className={`font-mono text-label-sm text-right ${pickColor} font-bold`}
             >
               {(pickedAName ? fighterAName : fighterBName).toUpperCase()}
             </div>
