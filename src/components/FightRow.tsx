@@ -45,9 +45,9 @@ export default function FightRow({
     const showProb = aFavored === null ? null : aFavored ? probA : probB;
     return (
       <Link href={`/events/${eventId}/fights/${id}`}>
-        <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-5 py-3.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-4 hover:border-ufc-red transition-colors cursor-pointer">
+        <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-5 py-3.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-4 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
           {index !== undefined && (
-            <span className="font-mono text-[10px] text-ufc-gray-2">
+            <span className="font-mono text-label-sm text-ufc-gray-2">
               {String(index).padStart(2, "0")}
             </span>
           )}
@@ -57,22 +57,22 @@ export default function FightRow({
             >
               {fighterAName.toUpperCase()}
             </span>
-            <span className="font-mono text-[10px] text-ufc-red">VS</span>
+            <span className="font-mono text-label-sm text-ufc-red">VS</span>
             <span
               className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
             >
               {fighterBName.toUpperCase()}
             </span>
           </div>
-          <span className="font-mono text-[10px] text-ufc-gray-2">
+          <span className="font-mono text-label-sm text-ufc-gray-2">
             {weightClass.toUpperCase()}
           </span>
           {showProb !== null ? (
-            <span className="font-display text-[22px] text-ufc-teal leading-none">
+            <span className="font-display text-display-sm text-ufc-teal leading-none">
               {showProb}%
             </span>
           ) : (
-            <span className="font-mono text-[10px] text-ufc-gray-2">—</span>
+            <span className="font-mono text-label-sm text-ufc-gray-2">—</span>
           )}
           <span className="text-ufc-red font-display text-lg">→</span>
         </div>
@@ -82,18 +82,18 @@ export default function FightRow({
 
   return (
     <Link href={`/events/${eventId}/fights/${id}`}>
-      <div className="border-2 border-white bg-ufc-dark mb-2.5 hover:border-ufc-red transition-colors cursor-pointer">
+      <div className="border-2 border-white bg-ufc-dark mb-2.5 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
         <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
           <div className="p-5 border-r-2 border-ufc-border-soft">
-            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+            <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabel
                 ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
                 : weightClass.toUpperCase()}
             </div>
-            <div className="font-display text-3xl text-white leading-[0.95] mt-1.5">
+            <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
               {fighterAName.toUpperCase()}
             </div>
-            <div className="font-mono text-[10px] text-ufc-gray-1 mt-0.5">
+            <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
               {fighterARecord}
             </div>
             {probA !== null ? (
@@ -104,7 +104,7 @@ export default function FightRow({
                 <span className="text-4xl">%</span>
               </div>
             ) : (
-              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5">
+              <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
                 NO PREDICTION
               </div>
             )}
@@ -113,13 +113,13 @@ export default function FightRow({
             <div className="text-ufc-red font-display text-2xl">VS</div>
           </div>
           <div className="p-5 text-right">
-            <div className="font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+            <div className="font-mono text-label-sm text-ufc-gray-2">
               &nbsp;
             </div>
-            <div className="font-display text-3xl text-white leading-[0.95] mt-1.5">
+            <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
               {fighterBName.toUpperCase()}
             </div>
-            <div className="font-mono text-[10px] text-ufc-gray-1 mt-0.5">
+            <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
               {fighterBRecord}
             </div>
             {probB !== null ? (
@@ -130,7 +130,7 @@ export default function FightRow({
                 <span className="text-4xl">%</span>
               </div>
             ) : (
-              <div className="font-mono text-[10px] text-ufc-gray-2 mt-3.5">
+              <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
                 NO PREDICTION
               </div>
             )}
@@ -139,7 +139,7 @@ export default function FightRow({
         {recommendedBetPick && (
           <div className="border-t-2 border-ufc-border-soft px-5 py-3 flex justify-between items-center bg-[#0f0f0f]">
             <div>
-              <div className="font-mono text-[9px] text-ufc-gold tracking-[2px]">
+              <div className="font-mono text-label-sm text-ufc-gold">
                 RECOMMENDED BET
               </div>
               <div className="font-display text-lg text-white mt-0.5">
