@@ -25,20 +25,20 @@ export default function Navbar() {
 
   function navLinkClass(active: boolean) {
     return active
-      ? "text-white border-b-2 border-ufc-red pb-[2px]"
-      : "text-ufc-gray-2 hover:text-white transition-colors";
+      ? "text-white border-b-2 border-ufc-red pb-1"
+      : "text-ufc-gray-2 hover:text-white hover:underline hover:underline-offset-4 transition-colors duration-fast ease-mech";
   }
 
   return (
-    <nav className="border-b-2 border-white px-7 py-3.5 flex justify-between items-center">
+    <nav className="border-b-2 border-white px-8 py-4 flex justify-between items-center">
       <div className="flex items-center gap-6">
         <Link
           href="/"
-          className="font-display text-[22px] text-white tracking-wider"
+          className="font-display text-display-sm text-white"
         >
           UFC<span className="text-ufc-red">·</span>BC
         </Link>
-        <div className="flex gap-5 font-mono text-[11px] tracking-[2px]">
+        <div className="flex gap-6 font-mono text-label-sm">
           <Link href="/" className={navLinkClass(isActive("/") && pathname === "/")}>
             EVENTS
           </Link>
@@ -53,7 +53,7 @@ export default function Navbar() {
           </Link>
         </div>
       </div>
-      <div className="font-mono text-[10px] text-ufc-gray-2">
+      <div className="font-mono text-label-sm text-ufc-gray-2">
         LAST SYNC · {now}
       </div>
     </nav>
