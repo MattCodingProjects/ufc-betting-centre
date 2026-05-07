@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import FighterPhoto from "@/components/FighterPhoto";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 interface FighterCard {
   id: number;
@@ -42,16 +45,16 @@ function FighterTile({ f }: { f: FighterCard }) {
   return (
     <Link
       href={`/fighters/${f.id}`}
-      className="fighter-tile group relative flex flex-col border border-ufc-border-soft bg-ufc-dark hover:border-ufc-red hover:z-10 hover:scale-[1.06] hover:shadow-[0_12px_30px_rgba(0,0,0,0.6)] transition-all duration-200 ease-out"
+      className="fighter-tile group relative flex flex-col border border-ufc-border-soft bg-ufc-dark hover:border-ufc-red hover:z-10 hover:scale-[1.06] hover:shadow-[0_12px_30px_rgba(0,0,0,0.6)] transition-all duration-fast ease-out-mech"
     >
       <div className="aspect-[3/4] overflow-hidden bg-ufc-darker">
         <FighterPhoto src={f.photo_url} alt={f.name} />
       </div>
-      <div className="px-3 py-2.5 border-t border-ufc-border-soft">
-        <p className="font-display text-base text-white tracking-wide leading-tight uppercase group-hover:text-ufc-red transition-colors line-clamp-2">
+      <div className="px-3 py-2 border-t border-ufc-border-soft">
+        <p className="font-display text-display-sm text-white uppercase group-hover:text-ufc-red transition-colors duration-fast ease-mech line-clamp-2">
           {f.name}
         </p>
-        <p className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-1">
+        <p className="font-mono text-mono-data text-ufc-gray-2 mt-1">
           {f.record}
         </p>
       </div>
@@ -62,46 +65,80 @@ function FighterTile({ f }: { f: FighterCard }) {
 export default function FightersIndexPage() {
   const [events, setEvents] = useState<EventGroup[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  function refetch() {
+    setError(false);
+    setLoading(true);
+    load();
+  }
+
+  async function load() {
+    try {
+      const res = await fetch("/api/fighters");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setEvents(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error("loadFighters failed:", err);
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/fighters");
-        const data = await res.json();
-        setEvents(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error("loadFighters failed:", err);
-      } finally {
-        setLoading(false);
+    load();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allFighters: FighterCard[] = [];
+  if (!loading && !error) {
+    const seen = new Set<number>();
+    for (const ev of events) {
+      for (const fight of ev.fights) {
+        for (const f of [fight.fighter_a, fight.fighter_b]) {
+          if (!seen.has(f.id)) {
+            seen.add(f.id);
+            allFighters.push(f);
+          }
+        }
       }
     }
-    load();
-  }, []);
+  }
 
   return (
     <div>
-      <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+      <div className="flex justify-between items-end border-b border-ufc-border pb-3 mb-6">
         <div>
-          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+          <div className="font-mono text-label-sm text-ufc-gray-2">
             [ ROSTER ]
           </div>
-          <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
+          <h1 className="font-display text-display-xl text-white mt-1">
             FIGHTERS
           </h1>
         </div>
-        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] text-right">
+        <div className="font-mono text-label-sm text-ufc-gray-2 text-right">
           ALL FIGHTERS<br />ON UPCOMING CARDS
         </div>
       </div>
 
       {loading ? (
-        <p className="text-center text-ufc-gray-2 py-16 font-mono text-xs tracking-[2px]">
-          LOADING...
-        </p>
-      ) : events.length === 0 ? (
-        <p className="text-center text-ufc-gray-2 py-16 font-mono text-xs tracking-[2px]">
-          NO UPCOMING EVENTS.
-        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+          <Skeleton kind="tile" count={12} />
+        </div>
+      ) : error ? (
+        <ErrorState
+          title="Couldn't load fighters"
+          body="The fighters API returned an error."
+          retry={refetch}
+        />
+      ) : allFighters.length === 0 ? (
+        <EmptyState
+          label="NO FIGHTERS"
+          title="No fighters in the database"
+          body="Run the fighter scraper to populate."
+        />
       ) : (
         events.map((ev) => {
           const fighters: FighterCard[] = [];
@@ -120,10 +157,10 @@ export default function FightersIndexPage() {
               <div className="section-rule">
                 <div className="section-rule-line" />
                 <div className="text-center px-2">
-                  <div className="font-display text-2xl text-white tracking-wide uppercase leading-none">
+                  <div className="font-display text-display-md text-white uppercase leading-none">
                     {ev.name}
                   </div>
-                  <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-1">
+                  <div className="font-mono text-label-sm text-ufc-gray-2 mt-1">
                     {formatDate(ev.date)}
                     {ev.venue ? ` · ${ev.venue}` : ""}
                   </div>
