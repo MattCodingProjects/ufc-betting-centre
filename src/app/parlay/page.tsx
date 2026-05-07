@@ -31,11 +31,65 @@ interface Leg {
   confidence: number;
 }
 
+interface FightResult {
+  fightId: number;
+  fighterAId: number;
+  fighterBId: number;
+  winnerId: number | null;
+  status: "pending" | "final";
+}
+
+type LegStatus = "pending" | "won" | "lost" | "graded";
+
 const STORAGE_KEY = "ufc-bc-parlay";
+const RESULTS_POLL_MS = 20_000;
+
+function legStatus(leg: Leg, result: FightResult | undefined): LegStatus {
+  if (!result || result.status === "pending") return "pending";
+
+  // Moneyline market id: "ml-<fighterId>"
+  const mlMatch = leg.marketId.match(/^ml-(\d+)$/);
+  if (mlMatch) {
+    const pickedFighterId = Number(mlMatch[1]);
+    return result.winnerId === pickedFighterId ? "won" : "lost";
+  }
+
+  // Non-moneyline (method/rounds/parlay) markets aren't auto-graded yet
+  return "graded";
+}
+
+const STATUS_TEXT_CLASS: Record<LegStatus, string> = {
+  won: "text-green-400",
+  lost: "text-ufc-red",
+  graded: "text-ufc-gray-1",
+  pending: "text-white",
+};
+
+const STATUS_PERCENT_CLASS: Record<LegStatus, string> = {
+  won: "text-green-400",
+  lost: "text-ufc-red",
+  graded: "text-ufc-gray-1",
+  pending: "text-ufc-teal",
+};
+
+const STATUS_BORDER_CLASS: Record<LegStatus, string> = {
+  won: "border-green-500/60",
+  lost: "border-ufc-red/60",
+  graded: "border-ufc-border",
+  pending: "border-ufc-border",
+};
+
+const STATUS_BADGE: Record<LegStatus, { label: string; cls: string } | null> = {
+  won: { label: "WON", cls: "bg-green-500 text-black" },
+  lost: { label: "LOST", cls: "bg-ufc-red text-white" },
+  graded: { label: "FINAL", cls: "bg-ufc-gray-2 text-black" },
+  pending: null,
+};
 
 export default function ParlayPage() {
   const [options, setOptions] = useState<FightOption[]>([]);
   const [legs, setLegs] = useState<Leg[]>([]);
+  const [results, setResults] = useState<FightResult[]>([]);
   const [selectedFightId, setSelectedFightId] = useState<number | null>(null);
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -65,6 +119,53 @@ export default function ParlayPage() {
       // ignore
     }
   }, [legs, loaded]);
+
+  // Live-poll fight results so legs grade automatically as winners are recorded.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchResults() {
+      try {
+        const r = await fetch("/api/parlay/results", { cache: "no-store" });
+        if (!r.ok) return;
+        const data: FightResult[] = await r.json();
+        if (!cancelled) setResults(data);
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    fetchResults();
+    const id = setInterval(fetchResults, RESULTS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
+
+  const resultsByFight = useMemo(() => {
+    const map = new Map<number, FightResult>();
+    for (const r of results) map.set(r.fightId, r);
+    return map;
+  }, [results]);
+
+  const legsWithStatus = useMemo(
+    () =>
+      legs.map((leg) => ({
+        leg,
+        status: legStatus(leg, resultsByFight.get(leg.fightId)),
+      })),
+    [legs, resultsByFight]
+  );
+
+  const parlayStatus: LegStatus | "live" = useMemo(() => {
+    if (legsWithStatus.length === 0) return "pending";
+    if (legsWithStatus.some((l) => l.status === "lost")) return "lost";
+    if (legsWithStatus.every((l) => l.status === "won")) return "won";
+    if (legsWithStatus.some((l) => l.status === "won" || l.status === "graded"))
+      return "live";
+    return "pending";
+  }, [legsWithStatus]);
 
   const selectedFight = useMemo(
     () => options.find((o) => o.fightId === selectedFightId) ?? null,
@@ -119,11 +220,17 @@ export default function ParlayPage() {
 
   const probPercent = (combinedProbability * 100).toFixed(1);
   const probColor =
-    combinedProbability >= 0.5
-      ? "text-ufc-teal"
-      : combinedProbability >= 0.25
-        ? "text-ufc-gold"
-        : "text-ufc-red";
+    parlayStatus === "won"
+      ? "text-green-400"
+      : parlayStatus === "lost"
+        ? "text-ufc-red"
+        : combinedProbability >= 0.5
+          ? "text-ufc-teal"
+          : combinedProbability >= 0.25
+            ? "text-ufc-gold"
+            : "text-ufc-red";
+
+  const wonCount = legsWithStatus.filter((l) => l.status === "won").length;
 
   return (
     <div>
@@ -153,6 +260,21 @@ export default function ParlayPage() {
               ? "ADD LEGS TO BUILD YOUR PARLAY"
               : `${legs.length} LEG${legs.length === 1 ? "" : "S"} · INDEPENDENT EVENTS`}
           </div>
+          {legs.length > 0 && parlayStatus !== "pending" && (
+            <div className="font-mono text-[10px] tracking-[2px] mt-2">
+              {parlayStatus === "won" && (
+                <span className="text-green-400">PARLAY HIT ✓</span>
+              )}
+              {parlayStatus === "lost" && (
+                <span className="text-ufc-red">PARLAY BUSTED ✗</span>
+              )}
+              {parlayStatus === "live" && (
+                <span className="text-ufc-gold">
+                  LIVE · {wonCount}/{legs.length} HIT
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="bg-ufc-darker p-6 flex flex-col justify-center">
           <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
@@ -240,38 +362,56 @@ export default function ParlayPage() {
           NO LEGS YET.
         </div>
       ) : (
-        legs.map((leg, i) => (
-          <div
-            key={leg.legId}
-            className="border border-ufc-border bg-ufc-dark mb-1.5 px-5 py-4 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-5"
-          >
-            <span className="font-mono text-[10px] text-ufc-gray-2">
-              {String(i + 1).padStart(2, "0")}
-            </span>
-            <div>
-              <div className="font-display text-xl text-white leading-none tracking-wide">
-                {leg.label.toUpperCase()}
-              </div>
-              <div className="font-mono text-[10px] text-ufc-gray-2 mt-1">
-                [{leg.category}] · {leg.matchup.toUpperCase()} ·{" "}
-                {leg.eventName.toUpperCase()}
-              </div>
-            </div>
-            <span className="font-mono text-[10px] text-ufc-gray-2">
-              {leg.category}
-            </span>
-            <span className="font-display text-2xl text-ufc-teal leading-none">
-              {Math.round(leg.confidence * 100)}%
-            </span>
-            <button
-              onClick={() => removeLeg(leg.legId)}
-              className="text-ufc-gray-2 hover:text-ufc-red font-display text-xl transition-colors"
-              title="Remove leg"
+        legsWithStatus.map(({ leg, status }, i) => {
+          const badge = STATUS_BADGE[status];
+          return (
+            <div
+              key={leg.legId}
+              className={`border bg-ufc-dark mb-1.5 px-5 py-4 grid grid-cols-[auto_1fr_auto_auto_auto_auto] items-center gap-5 transition-colors ${STATUS_BORDER_CLASS[status]}`}
             >
-              ✗
-            </button>
-          </div>
-        ))
+              <span className="font-mono text-[10px] text-ufc-gray-2">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <div>
+                <div
+                  className={`font-display text-xl leading-none tracking-wide transition-colors ${STATUS_TEXT_CLASS[status]}`}
+                >
+                  {leg.label.toUpperCase()}
+                </div>
+                <div className="font-mono text-[10px] text-ufc-gray-2 mt-1">
+                  [{leg.category}] · {leg.matchup.toUpperCase()} ·{" "}
+                  {leg.eventName.toUpperCase()}
+                </div>
+              </div>
+              <span className="font-mono text-[10px] text-ufc-gray-2">
+                {leg.category}
+              </span>
+              {badge ? (
+                <span
+                  className={`font-mono text-[10px] font-bold tracking-[2px] px-2 py-[3px] ${badge.cls}`}
+                >
+                  {badge.label}
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+                  PENDING
+                </span>
+              )}
+              <span
+                className={`font-display text-2xl leading-none transition-colors ${STATUS_PERCENT_CLASS[status]}`}
+              >
+                {Math.round(leg.confidence * 100)}%
+              </span>
+              <button
+                onClick={() => removeLeg(leg.legId)}
+                className="text-ufc-gray-2 hover:text-ufc-red font-display text-xl transition-colors"
+                title="Remove leg"
+              >
+                ✗
+              </button>
+            </div>
+          );
+        })
       )}
     </div>
   );

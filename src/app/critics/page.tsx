@@ -16,20 +16,41 @@ interface PredictionData {
   picked_fighter_id: number;
 }
 
+interface EventOption {
+  id: number;
+  name: string;
+  date: string;
+}
+
+function formatDate(d: string) {
+  return new Date(d)
+    .toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    })
+    .toUpperCase();
+}
+
 export default function CriticsHubPage() {
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<EventOption[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [fights, setFights] = useState<FightSummary[]>([]);
   const [predictions, setPredictions] = useState<PredictionData[]>([]);
   const [critics, setCritics] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadEvents() {
-      const res = await fetch("/api/events");
-      const data = await res.json();
-      setEvents(data);
-      if (data.length > 0) {
-        setSelectedEventId(data[0].id);
+      try {
+        const res = await fetch("/api/events");
+        const data = await res.json();
+        const list: EventOption[] = Array.isArray(data) ? data : [];
+        setEvents(list);
+        if (list.length > 0) setSelectedEventId(list[0].id);
+        else setLoading(false);
+      } catch {
+        setLoading(false);
       }
     }
     loadEvents();
@@ -37,110 +58,237 @@ export default function CriticsHubPage() {
 
   useEffect(() => {
     if (!selectedEventId) return;
+    setLoading(true);
     async function loadPredictions() {
-      const res = await fetch(`/api/predictions/${selectedEventId}`);
-      const data = await res.json();
-      setFights(data.fights);
-      setPredictions(data.predictions);
-      setCritics(data.critics);
+      try {
+        const res = await fetch(`/api/predictions/${selectedEventId}`);
+        const data = await res.json();
+        setFights(Array.isArray(data?.fights) ? data.fights : []);
+        setPredictions(Array.isArray(data?.predictions) ? data.predictions : []);
+        setCritics(Array.isArray(data?.critics) ? data.critics : []);
+      } catch {
+        setFights([]);
+        setPredictions([]);
+        setCritics([]);
+      } finally {
+        setLoading(false);
+      }
     }
     loadPredictions();
   }, [selectedEventId]);
 
-  function getCriticPick(fightId: number, criticName: string): string | null {
+  function getCriticPick(
+    fightId: number,
+    criticName: string
+  ): "A" | "B" | null {
     const pred = predictions.find(
       (p) => p.fight_id === fightId && p.source_name === criticName
     );
     if (!pred) return null;
     const fight = fights.find((f) => f.id === fightId);
     if (!fight) return null;
-    return pred.picked_fighter_id === fight.fighter_a_id
-      ? fight.fighter_a_name
-      : fight.fighter_b_name;
+    return pred.picked_fighter_id === fight.fighter_a_id ? "A" : "B";
   }
 
-  function getConsensus(fightId: number): string {
-    const fightPreds = predictions.filter((p) => p.fight_id === fightId);
-    if (fightPreds.length === 0) return "—";
-    const fight = fights.find((f) => f.id === fightId);
-    if (!fight) return "—";
-    const forA = fightPreds.filter((p) => p.picked_fighter_id === fight.fighter_a_id).length;
-    const forB = fightPreds.length - forA;
-    if (forA > forB) return `${fight.fighter_a_name} (${forA}-${forB})`;
-    if (forB > forA) return `${fight.fighter_b_name} (${forB}-${forA})`;
-    return "Split";
+  function getConsensus(
+    fight: FightSummary
+  ): { winner: "A" | "B" | "split"; aCount: number; bCount: number } {
+    const fightPreds = predictions.filter((p) => p.fight_id === fight.id);
+    const aCount = fightPreds.filter(
+      (p) => p.picked_fighter_id === fight.fighter_a_id
+    ).length;
+    const bCount = fightPreds.length - aCount;
+    if (aCount > bCount) return { winner: "A", aCount, bCount };
+    if (bCount > aCount) return { winner: "B", aCount, bCount };
+    return { winner: "split", aCount, bCount };
   }
+
+  const selectedEvent = events.find((e) => e.id === selectedEventId);
 
   return (
     <div>
-      <h1 className="label-text text-ufc-gold text-base mb-4">Critics Hub</h1>
+      <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+        <div>
+          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+            [ CONSENSUS ]
+          </div>
+          <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
+            CRITICS HUB
+          </h1>
+        </div>
+        <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] text-right">
+          EXPERT PICKS<br />SIDE BY SIDE
+        </div>
+      </div>
 
       {events.length > 0 && (
-        <div className="mb-6">
-          <select
-            value={selectedEventId ?? ""}
-            onChange={(e) => setSelectedEventId(Number(e.target.value))}
-            className="bg-ufc-dark border border-ufc-border text-white px-4 py-2 rounded text-sm"
-          >
-            {events.map((ev: any) => (
-              <option key={ev.id} value={ev.id}>
-                {ev.name}
-              </option>
-            ))}
-          </select>
+        <div className="mb-8 flex flex-wrap gap-2">
+          {events.map((ev) => {
+            const active = ev.id === selectedEventId;
+            return (
+              <button
+                key={ev.id}
+                onClick={() => setSelectedEventId(ev.id)}
+                className={`px-4 py-2 font-mono text-[10px] tracking-[2px] border transition-colors ${
+                  active
+                    ? "bg-ufc-red border-ufc-red text-white"
+                    : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
+                }`}
+              >
+                <div className="font-bold">{ev.name.toUpperCase()}</div>
+                <div className="text-[9px] opacity-80">
+                  {formatDate(ev.date)}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {fights.length > 0 && critics.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="border-b border-ufc-border">
-                <th className="text-left text-gray-500 py-2 px-3">Fight</th>
-                {critics.map((c) => (
-                  <th key={c} className="text-center text-gray-500 py-2 px-3">
-                    {c}
-                  </th>
-                ))}
-                <th className="text-center text-ufc-gold py-2 px-3">Consensus</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fights.map((fight) => (
-                <tr key={fight.id} className="border-b border-ufc-border/50">
-                  <td className="text-white py-2 px-3 font-bold">
-                    {fight.fighter_a_name} vs {fight.fighter_b_name}
-                  </td>
-                  {critics.map((c) => {
-                    const pick = getCriticPick(fight.id, c);
-                    const isA = pick === fight.fighter_a_name;
-                    return (
-                      <td
-                        key={c}
-                        className={`text-center py-2 px-3 font-bold ${
-                          pick
-                            ? isA
-                              ? "text-ufc-teal"
-                              : "text-ufc-red"
-                            : "text-gray-600"
-                        }`}
-                      >
-                        {pick ?? "—"}
-                      </td>
-                    );
-                  })}
-                  <td className="text-center text-ufc-gold py-2 px-3 font-bold">
-                    {getConsensus(fight.id)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {loading ? (
+        <p className="text-center text-ufc-gray-2 py-16 font-mono text-xs tracking-[2px]">
+          LOADING...
+        </p>
+      ) : fights.length === 0 ? (
+        <p className="text-center text-ufc-gray-2 py-16 font-mono text-xs tracking-[2px]">
+          NO FIGHTS ON THIS CARD.
+        </p>
+      ) : critics.length === 0 ? (
+        <div className="border border-ufc-border bg-ufc-dark p-8 text-center">
+          <p className="font-display text-2xl text-white tracking-wide mb-2">
+            NO CRITIC PREDICTIONS YET
+          </p>
+          <p className="font-mono text-[11px] text-ufc-gray-2 tracking-[1px]">
+            HIT REFRESH DATA ON THE EVENTS PAGE TO PULL THE LATEST PICKS.
+          </p>
         </div>
       ) : (
-        <p className="text-gray-500 text-center py-16">
-          No predictions available yet. Refresh data from the Events page first.
-        </p>
+        <>
+          {selectedEvent && (
+            <div className="section-rule">
+              <div className="section-rule-line-gold" />
+              <div className="text-center px-2">
+                <div className="font-display text-xl text-white tracking-wide uppercase leading-none">
+                  {selectedEvent.name}
+                </div>
+                <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px] mt-1">
+                  {critics.length} CRITIC{critics.length === 1 ? "" : "S"} ·{" "}
+                  {fights.length} FIGHT{fights.length === 1 ? "" : "S"}
+                </div>
+              </div>
+              <div className="section-rule-line-gold" />
+            </div>
+          )}
+
+          <div className="space-y-5">
+            {fights.map((fight) => {
+              const consensus = getConsensus(fight);
+              const total = consensus.aCount + consensus.bCount;
+              const aPct = total ? (consensus.aCount / total) * 100 : 50;
+              const bPct = total ? (consensus.bCount / total) * 100 : 50;
+
+              return (
+                <div
+                  key={fight.id}
+                  className="border border-ufc-border bg-ufc-dark"
+                >
+                  {/* Matchup header */}
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 border-b border-ufc-border-soft">
+                    <div
+                      className={`text-right font-display text-lg tracking-wide uppercase ${
+                        consensus.winner === "A"
+                          ? "text-ufc-teal"
+                          : "text-white"
+                      }`}
+                    >
+                      {fight.fighter_a_name}
+                    </div>
+                    <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+                      VS
+                    </div>
+                    <div
+                      className={`text-left font-display text-lg tracking-wide uppercase ${
+                        consensus.winner === "B"
+                          ? "text-ufc-teal"
+                          : "text-white"
+                      }`}
+                    >
+                      {fight.fighter_b_name}
+                    </div>
+                  </div>
+
+                  {/* Consensus bar */}
+                  <div className="px-4 py-2.5 border-b border-ufc-border-soft">
+                    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 font-mono text-[10px] tracking-[2px]">
+                      <span
+                        className={
+                          consensus.winner === "A"
+                            ? "text-ufc-teal font-bold"
+                            : "text-ufc-gray-1"
+                        }
+                      >
+                        {consensus.aCount}
+                      </span>
+                      <div className="h-2 bg-ufc-darker overflow-hidden flex">
+                        <div
+                          className="h-full bg-ufc-teal transition-all"
+                          style={{ width: `${aPct}%` }}
+                        />
+                        <div
+                          className="h-full bg-ufc-red transition-all"
+                          style={{ width: `${bPct}%` }}
+                        />
+                      </div>
+                      <span
+                        className={
+                          consensus.winner === "B"
+                            ? "text-ufc-teal font-bold"
+                            : "text-ufc-gray-1"
+                        }
+                      >
+                        {consensus.bCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Per-critic picks */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
+                    {critics.map((c, idx) => {
+                      const pick = getCriticPick(fight.id, c);
+                      return (
+                        <div
+                          key={c}
+                          className={`px-3 py-2.5 border-ufc-border-soft ${
+                            idx % 4 !== 3 ? "border-r" : ""
+                          } border-b`}
+                        >
+                          <div className="font-mono text-[9px] text-ufc-gray-2 tracking-[2px] truncate">
+                            {c.toUpperCase()}
+                          </div>
+                          <div
+                            className={`font-display text-sm tracking-wide uppercase mt-0.5 truncate ${
+                              pick === "A"
+                                ? "text-ufc-teal"
+                                : pick === "B"
+                                  ? "text-ufc-red"
+                                  : "text-ufc-gray-2"
+                            }`}
+                          >
+                            {pick === "A"
+                              ? fight.fighter_a_name
+                              : pick === "B"
+                                ? fight.fighter_b_name
+                                : "—"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );
