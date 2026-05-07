@@ -39,7 +39,7 @@ export default function PredictionAccuracy() {
     <div className="border-2 border-white bg-ufc-dark mb-5 grid grid-cols-[1.4fr_1fr]">
       <div className="p-6 border-r-2 border-ufc-border-soft">
         <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
-          PREDICTION ACCURACY
+          AI PREDICTION ACCURACY
         </div>
         <div
           className={`font-display text-[120px] leading-[0.85] tracking-tighter mt-1 ${accuracyColor}`}

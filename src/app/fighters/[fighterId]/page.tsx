@@ -76,7 +76,12 @@ export default function FighterProfilePage() {
       <div className="flex items-center gap-6 mt-4 mb-8">
         <div className="w-24 h-24 bg-ufc-border rounded-full overflow-hidden flex-shrink-0">
           {fighter.photo_url && (
-            <img src={fighter.photo_url} alt={fighter.name} className="w-full h-full object-cover" />
+            <img
+              src={fighter.photo_url}
+              alt={fighter.name}
+              className="w-full h-full object-cover"
+              style={{ objectPosition: "50% 12%" }}
+            />
           )}
         </div>
         <div>

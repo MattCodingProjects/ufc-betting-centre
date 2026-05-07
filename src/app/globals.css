@@ -16,6 +16,11 @@
     height: 100%;
     object-fit: cover;
     object-position: center top;
+    transition: filter 250ms ease-out, transform 250ms ease-out;
+  }
+  .fighter-tile:hover .bw-photo {
+    filter: none;
+    transform: scale(1.04);
   }
   .color-photo {
     width: 100%;
