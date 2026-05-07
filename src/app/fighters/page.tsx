@@ -54,7 +54,7 @@ function FighterTile({ f }: { f: FighterCard }) {
         <p className="font-display text-display-sm text-white uppercase group-hover:text-ufc-red transition-colors duration-fast ease-mech line-clamp-2">
           {f.name}
         </p>
-        <p className="font-mono text-mono-data text-ufc-gray-2 mt-1">
+        <p className="font-mono text-label-sm text-ufc-gray-2 mt-1">
           {f.record}
         </p>
       </div>
