@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 interface FighterData {
   id: number;
@@ -40,26 +43,79 @@ export default function FighterProfilePage() {
   const fighterId = params.fighterId;
   const [fighter, setFighter] = useState<FighterData | null>(null);
   const [recentFights, setRecentFights] = useState<RecentFight[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    async function load() {
+  function refetch() {
+    setLoading(true);
+    setNotFound(false);
+    setError(false);
+    load();
+  }
+
+  async function load() {
+    try {
       const res = await fetch(`/api/fighters/${fighterId}`);
+      if (res.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      if (!res.ok) {
+        setError(true);
+        return;
+      }
       const data = await res.json();
       setFighter(data.fighter);
-      setRecentFights(data.recentFights);
+      setRecentFights(data.recentFights ?? []);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
     }
+  }
+
+  useEffect(() => {
     load();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fighterId]);
 
-  if (!fighter) return <div className="text-gray-500 text-center py-16">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-8">
+        <Skeleton kind="card" count={1} />
+        <Skeleton kind="row" count={6} />
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <EmptyState
+        label="NO FIGHTER"
+        title="That fighter isn't in the database"
+        body="They may need to be scraped, or the URL is wrong."
+      />
+    );
+  }
+
+  if (error || !fighter) {
+    return (
+      <ErrorState
+        title="Couldn't load fighter"
+        body="The fighter API returned an error."
+        retry={refetch}
+      />
+    );
+  }
 
   const record = `${fighter.record_wins}-${fighter.record_losses}-${fighter.record_draws}`;
 
   function stat(label: string, value: number | string | null, suffix = "") {
     return (
-      <div className="bg-ufc-dark p-3 rounded text-center">
-        <p className="text-gray-500 text-xs uppercase">{label}</p>
-        <p className="text-white font-bold text-lg">{value != null ? `${value}${suffix}` : "—"}</p>
+      <div className="bg-ufc-dark p-3 text-center">
+        <p className="text-label-sm text-ufc-gray-1 uppercase">{label}</p>
+        <p className="text-mono-data text-white font-bold">{value != null ? `${value}${suffix}` : "—"}</p>
       </div>
     );
   }
@@ -68,7 +124,7 @@ export default function FighterProfilePage() {
     <div>
       <button
         onClick={() => router.back()}
-        className="text-gray-500 hover:text-white text-sm transition-colors"
+        className="text-ufc-gray-1 hover:text-white text-body-sm transition-colors duration-fast ease-mech"
       >
         &larr; Back
       </button>
@@ -85,26 +141,26 @@ export default function FighterProfilePage() {
           )}
         </div>
         <div>
-          <h1 className="text-white font-black text-2xl">{fighter.name}</h1>
+          <h1 className="font-display text-display-md text-white">{fighter.name}</h1>
           {fighter.nickname && (
-            <p className="text-gray-500 text-sm">&quot;{fighter.nickname}&quot;</p>
+            <p className="text-body-sm text-ufc-gray-1">&quot;{fighter.nickname}&quot;</p>
           )}
-          <p className="text-ufc-gold text-sm mt-1">
+          <p className="text-body-sm text-ufc-gold mt-1">
             {fighter.weight_class || "Unknown"} &bull; {fighter.stance || "Unknown"}
           </p>
-          <p className="text-ufc-gold font-bold text-lg">{record}</p>
-          {fighter.team && <p className="text-gray-500 text-sm">{fighter.team}</p>}
+          <p className="font-display text-display-sm text-ufc-gold">{record}</p>
+          {fighter.team && <p className="text-body-sm text-ufc-gray-1">{fighter.team}</p>}
         </div>
       </div>
 
-      <h2 className="label-text text-ufc-gold mb-3">Physical</h2>
+      <h2 className="text-label-md text-ufc-gold mb-3">Physical</h2>
       <div className="grid grid-cols-3 gap-3 mb-8">
         {stat("Height", fighter.height)}
         {stat("Reach", fighter.reach)}
         {stat("Age", fighter.dob ? String(Math.floor((Date.now() - new Date(fighter.dob).getTime()) / 31557600000)) : null)}
       </div>
 
-      <h2 className="label-text text-ufc-gold mb-3">Performance Stats</h2>
+      <h2 className="text-label-md text-ufc-gold mb-3">Performance Stats</h2>
       <div className="grid grid-cols-3 gap-3 mb-8">
         {stat("Sig Str/Min", fighter.sig_strikes_per_min)}
         {stat("Str Accuracy", fighter.striking_accuracy, "%")}
@@ -117,17 +173,17 @@ export default function FighterProfilePage() {
 
       {recentFights.length > 0 && (
         <>
-          <h2 className="label-text text-ufc-gold mb-3">Recent Fights</h2>
-          <div className="space-y-2">
+          <h2 className="text-label-md text-ufc-gold mb-3">Recent Fights</h2>
+          <div className="flex flex-col gap-2">
             {recentFights.map((f) => (
               <div key={f.id} className="card flex justify-between items-center">
                 <div>
-                  <p className="text-white text-sm font-bold">vs. {f.opponent_name}</p>
-                  <p className="text-gray-500 text-xs">{f.weight_class}</p>
+                  <p className="text-body text-white font-bold">vs. {f.opponent_name}</p>
+                  <p className="text-body-sm text-ufc-gray-1">{f.weight_class}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-gray-400 text-sm">{f.event_name}</p>
-                  <p className="text-gray-600 text-xs">
+                  <p className="text-body-sm text-ufc-gray-1">{f.event_name}</p>
+                  <p className="text-body-sm text-ufc-gray-2">
                     {new Date(f.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                   </p>
                 </div>
