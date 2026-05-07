@@ -14,6 +14,12 @@
   body {
     @apply bg-ufc-black text-white antialiased;
   }
+
+  *:focus-visible {
+    outline: 2px solid theme("colors.ufc.teal");
+    outline-offset: 0;
+    border-radius: 0;
+  }
 }
 
 @layer components {
@@ -39,7 +45,7 @@
 
   /* Mono label utility — uppercase, letter-spaced */
   .mono-label {
-    @apply font-mono text-[10px] uppercase tracking-[2px] text-ufc-gray-2;
+    @apply font-mono text-label-sm uppercase text-ufc-gray-2;
   }
 
   /* Section rule — title + colored line + meta. Modifier classes set the line color. */
@@ -72,4 +78,9 @@
   .stat-row .winner {
     @apply text-ufc-teal font-bold;
   }
+}
+
+@keyframes skeleton {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
 }
