@@ -1,161 +1,159 @@
 import sqlite3
+import os
+import re
 import time
+from datetime import datetime, timezone
 import requests
 from bs4 import BeautifulSoup
-from config import DB_PATH, SCRAPE_DELAY, UFC_EVENTS_URL
+from config import DB_PATH, SCRAPE_DELAY
 
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    schema_path = os.path.join(os.path.dirname(__file__), "..", "database", "schema.sql")
+    with open(schema_path) as f:
+        conn.executescript(f.read())
     return conn
+
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+}
 
 
 def scrape_upcoming_events():
     """Scrape upcoming UFC events from UFC.com."""
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    }
-
     print("Scraping UFC events...")
     try:
-        resp = requests.get(UFC_EVENTS_URL, headers=headers, timeout=15)
+        resp = requests.get("https://www.ufc.com/events", headers=HEADERS, timeout=15)
         resp.raise_for_status()
     except requests.RequestException as e:
         print(f"Failed to fetch events page: {e}")
-        return []
+        return
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    events = []
+    cards = soup.select(".c-card-event--result")
+    print(f"Found {len(cards)} events on listing page")
 
-    # UFC.com event cards — structure may change, so we try multiple selectors
-    event_items = soup.select(".c-card-event--result__headline, .c-card-event--result")
-    if not event_items:
-        event_items = soup.select("[data-main-card-timestamp]")
-
-    # Fallback: look for event links
-    if not event_items:
-        event_links = soup.select('a[href*="/event/"]')
-        for link in event_links[:10]:
-            title = link.get_text(strip=True)
-            href = link.get("href", "")
-            if title and "/event/" in href:
-                events.append({
-                    "name": title,
-                    "date": "",
-                    "venue": "",
-                    "location": "",
-                    "url": href if href.startswith("http") else f"https://www.ufc.com{href}",
-                })
-
-    print(f"Found {len(events)} events")
-
-    # For each event, try to scrape the detail page for fight card
     db = get_db()
-    for event_data in events:
-        if not event_data.get("url"):
+
+    for card in cards:
+        headline = card.select_one(".c-card-event--result__headline a")
+        if not headline:
             continue
+
+        name = headline.get_text(strip=True)
+        href = headline.get("href", "")
+        url = href if href.startswith("http") else f"https://www.ufc.com{href}"
+
+        # Date from timestamp
+        ts_el = card.select_one("[data-main-card-timestamp]")
+        date_str = ""
+        if ts_el:
+            ts = int(ts_el.get("data-main-card-timestamp", "0"))
+            if ts:
+                date_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+        # Location
+        location_el = card.select_one(".c-card-event--result__location")
+        location = location_el.get_text(strip=True) if location_el else ""
+
+        # Upsert event
+        existing = db.execute("SELECT id FROM events WHERE name = ?", (name,)).fetchone()
+        if existing:
+            db.execute(
+                "UPDATE events SET date = ?, location = ?, updated_at = datetime('now') WHERE id = ?",
+                (date_str, location, existing["id"]),
+            )
+            event_id = existing["id"]
+        else:
+            cursor = db.execute(
+                "INSERT INTO events (name, date, venue, location) VALUES (?, ?, ?, ?)",
+                (name, date_str, "", location),
+            )
+            event_id = cursor.lastrowid
+
+        db.commit()
 
         time.sleep(SCRAPE_DELAY)
-        scrape_event_detail(db, event_data)
+        scrape_event_fights(db, event_id, url)
 
     db.close()
-    return events
+    print("Done scraping events.")
 
 
-def scrape_event_detail(db, event_data):
-    """Scrape an individual event page for fights."""
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    }
-
-    url = event_data["url"]
-    print(f"  Scraping event detail: {url}")
-
+def scrape_event_fights(db, event_id, url):
+    """Scrape fights from an event detail page."""
+    print(f"  Scraping fights: {url}")
     try:
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = requests.get(url, headers=HEADERS, timeout=15)
         resp.raise_for_status()
     except requests.RequestException as e:
-        print(f"  Failed to fetch event detail: {e}")
+        print(f"  Failed: {e}")
         return
 
     soup = BeautifulSoup(resp.text, "html.parser")
+    fight_els = soup.select(".c-listing-fight")
+    print(f"  Found {len(fight_els)} fights")
 
-    # Extract event info
-    name = event_data.get("name", "Unknown Event")
-    date = ""
-    venue = ""
-    location = ""
-
-    # Try to find date
-    date_el = soup.select_one("[data-main-card-timestamp]")
-    if date_el:
-        date = date_el.get("data-main-card-timestamp", "")
-
-    # Try to find venue/location
-    venue_el = soup.select_one(".field--name-venue")
-    if venue_el:
-        venue = venue_el.get_text(strip=True)
-
-    location_el = soup.select_one(".field--name-location")
-    if location_el:
-        location = location_el.get_text(strip=True)
-
-    # Upsert event
-    cursor = db.execute(
-        """INSERT INTO events (name, date, venue, location)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT DO NOTHING""",
-        (name, date, venue, location),
-    )
-
-    if cursor.lastrowid:
-        event_id = cursor.lastrowid
-    else:
-        row = db.execute("SELECT id FROM events WHERE name = ?", (name,)).fetchone()
-        event_id = row["id"] if row else None
-
-    if not event_id:
-        return
-
-    # Extract fights from the card
-    fight_cards = soup.select(".c-listing-fight")
-    bout_order = len(fight_cards)
-
-    for fight_el in fight_cards:
-        fighters = fight_el.select(".c-listing-fight__corner-name")
-        if len(fighters) < 2:
+    bout_order = len(fight_els)
+    for fight_el in fight_els:
+        names = fight_el.select(".c-listing-fight__corner-name")
+        if len(names) < 2:
             continue
 
-        name_a = fighters[0].get_text(strip=True)
-        name_b = fighters[1].get_text(strip=True)
+        name_a = fix_name(names[0].get_text(strip=True))
+        name_b = fix_name(names[1].get_text(strip=True))
 
         if not name_a or not name_b:
             continue
 
-        # Determine card position
-        card_position = "main"
-        parent = fight_el.find_parent(class_="fight-card-prelims")
-        if parent:
-            card_position = "prelim"
+        wc_el = fight_el.select_one(".c-listing-fight__class-text")
+        weight_class = wc_el.get_text(strip=True) if wc_el else ""
 
-        # Upsert fighters
+        card_position = "main" if bout_order > len(fight_els) // 2 else "prelim"
+
         fighter_a_id = upsert_fighter(db, name_a)
         fighter_b_id = upsert_fighter(db, name_b)
 
-        # Weight class
-        weight_el = fight_el.select_one(".c-listing-fight__class-text")
-        weight_class = weight_el.get_text(strip=True) if weight_el else ""
+        # Check for winner (past events have win/loss indicators)
+        # Blue corner = fighter A (first name), Red corner = fighter B
+        winner_id = None
+        blue_body = fight_el.select_one(".c-listing-fight__corner-body--blue")
+        red_body = fight_el.select_one(".c-listing-fight__corner-body--red")
+        if blue_body and blue_body.select_one(".c-listing-fight__outcome--win"):
+            winner_id = fighter_a_id
+        elif red_body and red_body.select_one(".c-listing-fight__outcome--win"):
+            winner_id = fighter_b_id
 
-        # Insert fight
-        db.execute(
-            """INSERT OR IGNORE INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order),
-        )
+        existing = db.execute(
+            "SELECT id FROM fights WHERE event_id = ? AND fighter_a_id = ? AND fighter_b_id = ?",
+            (event_id, fighter_a_id, fighter_b_id),
+        ).fetchone()
+
+        if existing:
+            if winner_id:
+                db.execute(
+                    "UPDATE fights SET winner_id = ? WHERE id = ?",
+                    (winner_id, existing["id"]),
+                )
+        else:
+            db.execute(
+                "INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order, winner_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order, winner_id),
+            )
+
         bout_order -= 1
 
     db.commit()
+
+
+def fix_name(raw):
+    """Add spaces before uppercase letters in concatenated names like 'KhamzatChimaev' -> 'Khamzat Chimaev'."""
+    # Insert space before uppercase letters that follow lowercase letters
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", raw)
+    return spaced.strip()
 
 
 def upsert_fighter(db, name):

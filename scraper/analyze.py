@@ -1,24 +1,26 @@
 import sqlite3
+import asyncio
 import json
 import os
-from anthropic import Anthropic
-from config import DB_PATH, CRITICS
+from anthropic import AsyncAnthropic
+from config import DB_PATH
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
-def generate_predictions():
+async def generate_predictions():
     """Generate AI predictions for all upcoming fights."""
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         print("ANTHROPIC_API_KEY not set. Skipping AI analysis.")
         return
 
-    client = Anthropic(api_key=api_key)
+    client = AsyncAnthropic(api_key=api_key)
     db = get_db()
 
     fights = db.execute(
@@ -38,32 +40,63 @@ def generate_predictions():
            FROM fights f
            JOIN fighters fa ON f.fighter_a_id = fa.id
            JOIN fighters fb ON f.fighter_b_id = fb.id
-           JOIN events e ON f.event_id = e.id
-           WHERE e.date >= date('now', '-1 day')"""
+           WHERE f.event_id = (
+               SELECT id FROM events WHERE date >= date('now', '-1 day')
+               ORDER BY date ASC LIMIT 1
+           )"""
     ).fetchall()
 
-    print(f"Generating AI analysis for {len(fights)} fights...")
+    print(f"Generating AI analysis for {len(fights)} fights (parallel)...")
 
+    # Clear old predictions
     for fight in fights:
-        # Clear old AI predictions for this fight
         db.execute(
             "DELETE FROM predictions WHERE fight_id = ? AND source_type = 'ai'",
             (fight["id"],),
         )
         db.execute("DELETE FROM recommended_bets WHERE fight_id = ?", (fight["id"],))
-
-        analyze_fight(client, db, fight)
-
     db.commit()
+
+    # Run API calls in parallel (batches of 3 to avoid rate limits with Sonnet)
+    for i in range(0, len(fights), 3):
+        batch = fights[i : i + 3]
+        results = await asyncio.gather(
+            *[call_claude(client, fight) for fight in batch],
+            return_exceptions=True,
+        )
+        failed = []
+        for fight, result in zip(batch, results):
+            if isinstance(result, Exception):
+                print(f"  Failed: {fight['fa_name']} vs {fight['fb_name']}: {result}")
+                failed.append(fight)
+                continue
+            if result:
+                save_prediction(db, fight, result)
+        db.commit()
+
+        # Retry failed ones individually
+        for fight in failed:
+            await asyncio.sleep(2)
+            try:
+                result = await call_claude(client, fight)
+                if result:
+                    save_prediction(db, fight, result)
+                    db.commit()
+            except Exception as e:
+                print(f"  Retry also failed: {fight['fa_name']} vs {fight['fb_name']}: {e}")
+
+        print(f"  Batch {i // 3 + 1} done ({len(batch)} fights)")
+
     db.close()
+    print("Done generating predictions.")
 
 
-def analyze_fight(client, db, fight):
-    """Generate AI prediction for a single fight."""
+async def call_claude(client, fight):
+    """Call Claude API for a single fight analysis."""
     fighter_a_stats = format_fighter(fight, "fa")
     fighter_b_stats = format_fighter(fight, "fb")
 
-    prompt = f"""You are an expert MMA analyst. Analyze this upcoming UFC fight and provide your prediction.
+    prompt = f"""You are a sharp MMA handicapper. Analyze this fight using ONLY the stats provided. Do not invent stats.
 
 FIGHTER A: {fight['fa_name']}
 Record: {fight['fa_wins']}-{fight['fa_losses']}-{fight['fa_draws']}
@@ -75,51 +108,55 @@ Record: {fight['fb_wins']}-{fight['fb_losses']}-{fight['fb_draws']}
 
 Weight Class: {fight['weight_class']}
 
-Respond with a JSON object (no markdown, just raw JSON) with this exact structure:
+RULES FOR YOUR ANALYSIS:
+- Reference specific stats when making claims (e.g. "Fighter A lands 6.04 sig strikes per min vs Fighter B's 4.04")
+- If stats are missing, say so rather than guessing
+- Be conservative with confidence. A 60-40 fight is genuinely close. Only go above 70% for massive mismatches.
+- Consider stylistic matchups: striker vs grappler, pressure vs counter, etc.
+- Consider the method most likely to lead to victory based on the stats
+- For recommended bets, think about VALUE not just who wins. A -500 favorite has no value on moneyline.
+
+Respond with raw JSON (no markdown):
 {{
   "picked_winner": "A" or "B",
-  "winner_confidence": 0.50 to 0.99,
-  "loser_confidence": 0.01 to 0.50,
-  "analysis": "Full fight analysis covering striking, grappling, cardio, recent form, stylistic matchup, and key factors. 3-5 paragraphs.",
+  "winner_confidence": 0.50 to 0.95,
+  "loser_confidence": 0.05 to 0.50,
+  "analysis": "2-3 paragraphs referencing actual stats. Be specific about WHY one fighter has the edge.",
   "recommended_bets": [
     {{
       "bet_type": "moneyline" or "method" or "rounds" or "parlay",
-      "pick": "description of the bet",
-      "reasoning": "why this bet makes sense",
-      "confidence": 0.50 to 0.99
+      "pick": "the specific bet",
+      "reasoning": "stat-backed reasoning for this bet",
+      "confidence": 0.50 to 0.85
     }}
   ]
 }}
 
-Include 2-4 recommended bets. Be specific and analytical. The confidence values for both fighters must sum to 1.0."""
+Confidence values must sum to 1.0. Include 2-3 recommended bets."""
 
     print(f"  Analyzing: {fight['fa_name']} vs {fight['fb_name']}...")
 
-    try:
-        response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=2000,
-            messages=[{"role": "user", "content": prompt}],
-        )
+    response = await client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=1500,
+        messages=[{"role": "user", "content": prompt}],
+    )
 
-        text = response.content[0].text.strip()
-        # Try to extract JSON if wrapped in markdown
-        if text.startswith("```"):
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-            text = text.strip()
+    text = response.content[0].text.strip()
+    if text.startswith("```"):
+        text = text.split("```")[1]
+        if text.startswith("json"):
+            text = text[4:]
+        text = text.strip()
 
-        result = json.loads(text)
-    except Exception as e:
-        print(f"  AI analysis failed: {e}")
-        return
+    return json.loads(text)
 
-    # Determine winner
+
+def save_prediction(db, fight, result):
+    """Save a prediction result to the database."""
     winner_id = fight["fa_id"] if result["picked_winner"] == "A" else fight["fb_id"]
     loser_id = fight["fb_id"] if result["picked_winner"] == "A" else fight["fa_id"]
 
-    # Insert predictions (one for winner, one for loser)
     db.execute(
         """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id, confidence, reasoning)
            VALUES (?, 'ai', 'Claude AI', ?, ?, ?)""",
@@ -131,21 +168,26 @@ Include 2-4 recommended bets. Be specific and analytical. The confidence values 
         (fight["id"], loser_id, result["loser_confidence"]),
     )
 
-    # Insert recommended bets
+    allowed_bet_types = {"moneyline", "method", "rounds", "parlay"}
     for bet in result.get("recommended_bets", []):
+        bet_type = bet.get("bet_type", "").lower().strip()
+        if bet_type not in allowed_bet_types:
+            print(f"  Skipping unsupported bet_type '{bet.get('bet_type')}' for {fight['fa_name']} vs {fight['fb_name']}")
+            continue
         db.execute(
             """INSERT INTO recommended_bets (fight_id, bet_type, pick, reasoning, confidence)
                VALUES (?, ?, ?, ?, ?)""",
             (
                 fight["id"],
-                bet["bet_type"],
+                bet_type,
                 bet["pick"],
                 bet["reasoning"],
                 bet["confidence"],
             ),
         )
 
-    print(f"  Done: picked {fight['fa_name'] if result['picked_winner'] == 'A' else fight['fb_name']}")
+    winner_name = fight["fa_name"] if result["picked_winner"] == "A" else fight["fb_name"]
+    print(f"  Done: {fight['fa_name']} vs {fight['fb_name']} -> {winner_name}")
 
 
 def format_fighter(fight, prefix):
@@ -173,4 +215,4 @@ def format_fighter(fight, prefix):
 
 
 if __name__ == "__main__":
-    generate_predictions()
+    asyncio.run(generate_predictions())

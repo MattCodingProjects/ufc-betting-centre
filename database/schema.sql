@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS fights (
   weight_class TEXT NOT NULL DEFAULT '',
   card_position TEXT NOT NULL DEFAULT 'main',
   bout_order INTEGER NOT NULL DEFAULT 0,
+  winner_id INTEGER REFERENCES fighters(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

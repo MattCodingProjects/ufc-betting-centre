@@ -2,7 +2,7 @@ import os
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "..", "database", "ufc.db")
 
-SCRAPE_DELAY = 2  # seconds between requests
+SCRAPE_DELAY = 1  # seconds between requests
 
 CRITICS = [
     {"name": "Ariel Helwani", "x_handle": "araborteaux"},
