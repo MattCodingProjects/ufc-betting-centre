@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
 import PredictionAccuracy from "@/components/PredictionAccuracy";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 interface EventData {
   id: number;
@@ -39,6 +42,8 @@ const STEP_NAMES = [
 
 export default function EventsPage() {
   const [events, setEvents] = useState<EventData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<RefreshProgress>({
     step: 0,
     total: 4,
@@ -49,17 +54,20 @@ export default function EventsPage() {
   });
 
   async function loadEvents() {
+    setLoading(true);
+    setError(null);
     try {
       const res = await fetch("/api/events");
       if (!res.ok) {
-        console.error("loadEvents: API returned", res.status);
-        return;
+        throw new Error(`API returned ${res.status}`);
       }
       const text = await res.text();
-      if (!text) return;
-      setEvents(JSON.parse(text));
+      setEvents(text ? JSON.parse(text) : []);
     } catch (err) {
       console.error("loadEvents failed:", err);
+      setError("fetch-failed");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -177,19 +185,19 @@ export default function EventsPage() {
   return (
     <div>
       {/* Page header */}
-      <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+      <div className="flex justify-between items-end border-b border-ufc-border pb-3 mb-6">
         <div>
-          <div className="font-mono text-[10px] text-ufc-gray-2 tracking-[2px]">
+          <div className="font-mono text-label-sm text-ufc-gray-2 mt-0">
             [ INDEX ]
           </div>
-          <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
+          <h1 className="font-display text-display-xl text-white mt-1">
             UPCOMING EVENTS
           </h1>
         </div>
         <button
           onClick={handleRefresh}
           disabled={isRunning}
-          className="bg-ufc-red text-white px-5 py-3 font-mono text-[11px] font-bold tracking-[2px] disabled:opacity-50 hover:bg-red-700 transition-colors"
+          className="bg-ufc-red text-white px-4 py-3 font-mono text-label-sm font-bold disabled:opacity-50 hover:bg-red-700 transition-colors duration-fast ease-mech"
         >
           {isRunning ? "REFRESHING..." : "REFRESH DATA →"}
         </button>
@@ -202,7 +210,7 @@ export default function EventsPage() {
         <div className="border border-ufc-border bg-ufc-dark p-4 mb-6">
           <div className="w-full bg-ufc-darker h-2 mb-3 overflow-hidden">
             <div
-              className={`h-full transition-all duration-500 ease-out ${
+              className={`h-full transition-all duration-rare ease-out-mech ${
                 progress.status === "error"
                   ? "bg-ufc-red"
                   : progress.status === "done"
@@ -226,7 +234,7 @@ export default function EventsPage() {
               const isCurrent =
                 isRunning && progress.step === i + 1 && !completed;
               return (
-                <div key={name} className="font-mono text-[11px]">
+                <div key={name} className="font-mono text-label-sm">
                   <div className="flex items-center gap-2">
                     {completed ? (
                       <span
@@ -254,7 +262,7 @@ export default function EventsPage() {
                     </span>
                   </div>
                   {errorTail && (
-                    <div className="text-ufc-red/80 ml-5 mt-0.5 text-[10px] break-all">
+                    <div className="text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
                       {errorTail}
                     </div>
                   )}
@@ -264,7 +272,7 @@ export default function EventsPage() {
           </div>
           {progress.message && (
             <p
-              className={`font-mono text-[11px] mt-3 ${
+              className={`font-mono text-label-sm mt-3 ${
                 progress.status === "error" ? "text-ufc-red" : "text-ufc-teal"
               }`}
             >
@@ -274,13 +282,20 @@ export default function EventsPage() {
         </div>
       )}
 
-      {events.length === 0 && !isRunning ? (
-        <div className="text-center text-ufc-gray-2 py-16 font-mono">
-          <p className="text-base">NO EVENTS LOADED YET.</p>
-          <p className="text-xs mt-2">
-            HIT REFRESH DATA TO SCRAPE THE LATEST UFC EVENTS.
-          </p>
-        </div>
+      {loading ? (
+        <Skeleton kind="card" count={3} />
+      ) : error ? (
+        <ErrorState
+          title="Couldn't load events"
+          body="The events API returned an error. Check the dev server log."
+          retry={() => loadEvents()}
+        />
+      ) : events.length === 0 ? (
+        <EmptyState
+          label="NO EVENTS"
+          title="The card hasn't dropped"
+          body="Pull the latest scrape from the Refresh button to populate."
+        />
       ) : (
         <>
           <PredictionAccuracy />
