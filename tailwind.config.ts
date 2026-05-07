@@ -27,6 +27,15 @@ const config: Config = {
         mono: ["var(--font-jetbrains-mono)", "ui-monospace", "monospace"],
         body: ["var(--font-inter)", "system-ui", "sans-serif"],
       },
+      transitionDuration: {
+        tap: "60ms",
+        fast: "80ms",
+        rare: "160ms",
+      },
+      transitionTimingFunction: {
+        mech: "linear",
+        "out-mech": "cubic-bezier(.2, 0, 0, 1)",
+      },
     },
   },
   plugins: [],
