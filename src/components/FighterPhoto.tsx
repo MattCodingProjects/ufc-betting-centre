@@ -14,7 +14,7 @@ export default function FighterPhoto({
   if (!src) {
     return (
       <div
-        className={`w-full h-full bg-ufc-darker flex items-center justify-center font-mono text-[10px] text-ufc-gray-2 tracking-[2px] ${className ?? ""}`}
+        className={`w-full h-full bg-ufc-darker flex items-center justify-center font-mono text-label-sm uppercase text-ufc-gray-2 ${className ?? ""}`}
       >
         NO PHOTO
       </div>
