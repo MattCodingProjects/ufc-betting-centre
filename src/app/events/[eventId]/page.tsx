@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import FightRow from "@/components/FightRow";
 import SectionRule from "@/components/SectionRule";
 import CountdownTimer from "@/components/CountdownTimer";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 
 interface FightData {
   id: number;
@@ -37,22 +40,55 @@ export default function FightCardPage() {
   const eventId = Number(params.eventId);
   const [event, setEvent] = useState<EventData | null>(null);
   const [fights, setFights] = useState<FightData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  const refetch = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      const res = await fetch(`/api/events/${eventId}`);
+      if (!res.ok) throw new Error("API error");
+      const data = await res.json();
+      setEvent(data.event ?? null);
+      setFights(data.fights ?? []);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [eventId]);
 
   useEffect(() => {
-    async function load() {
-      const res = await fetch(`/api/events/${eventId}`);
-      const data = await res.json();
-      setEvent(data.event);
-      setFights(data.fights);
-    }
-    load();
-  }, [eventId]);
+    refetch();
+  }, [refetch]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton kind="card" count={1} />
+        <Skeleton kind="row" count={5} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <ErrorState
+        title="Couldn't load event"
+        body="The event API returned an error."
+        retry={refetch}
+      />
+    );
+  }
 
   if (!event) {
     return (
-      <div className="text-ufc-gray-2 text-center py-16 font-mono text-xs">
-        LOADING...
-      </div>
+      <EmptyState
+        label="NO EVENT"
+        title="That event isn't in the database"
+        body="It may not have been scraped yet, or the ID is wrong."
+      />
     );
   }
 
@@ -82,23 +118,23 @@ export default function FightCardPage() {
     <div>
       <Link
         href="/"
-        className="font-mono text-[11px] text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors"
+        className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"
       >
         ← EVENTS / {event.name.toUpperCase()}
       </Link>
 
       <div className="grid grid-cols-[1fr_auto] gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
         <div>
-          <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
+          <div className="font-mono text-label-sm text-ufc-gold tracking-[2px]">
             {dateLabel} ·{" "}
             {(event.venue || event.location).toUpperCase()}
           </div>
-          <div className="font-display text-6xl text-white leading-[0.95] mt-1.5 tracking-wide">
+          <div className="font-display text-display-xl text-white mt-1.5">
             {event.name}
           </div>
         </div>
         <div className="text-right">
-          <div className="font-mono text-[10px] text-ufc-gray-2">COUNTDOWN</div>
+          <div className="font-mono text-label-sm text-ufc-gray-2">COUNTDOWN</div>
           <div className="mt-1">
             <CountdownTimer targetDate={event.date} />
           </div>
