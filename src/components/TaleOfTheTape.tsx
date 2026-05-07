@@ -69,12 +69,12 @@ function StatRow({
 export default function TaleOfTheTape({ fighterA, fighterB }: Props) {
   return (
     <div className="border border-ufc-border bg-ufc-dark px-6 py-4">
-      <div className="stat-row !border-b-2 !border-ufc-border pb-2.5 mb-1.5">
-        <span className="stat-a font-display text-lg tracking-wider">
+      <div className="stat-row !border-b-2 !border-ufc-border pb-3 mb-2">
+        <span className="stat-a font-display text-display-sm">
           {fighterA.name.toUpperCase()}
         </span>
         <span className="stat-label">STAT</span>
-        <span className="stat-b font-display text-lg tracking-wider">
+        <span className="stat-b font-display text-display-sm">
           {fighterB.name.toUpperCase()}
         </span>
       </div>

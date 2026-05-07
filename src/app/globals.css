@@ -64,7 +64,7 @@
 
   /* Tale of the Tape stat row */
   .stat-row {
-    @apply grid grid-cols-[1fr_80px_1fr] items-center py-2 border-b border-ufc-border-soft font-mono text-[13px];
+    @apply grid grid-cols-[1fr_80px_1fr] items-center py-2 border-b border-ufc-border-soft font-mono text-mono-data tabular-nums;
   }
   .stat-row > .stat-a {
     @apply text-right text-white;
