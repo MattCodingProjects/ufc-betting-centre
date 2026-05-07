@@ -34,12 +34,12 @@ export default function CountdownTimer({ targetDate, size = "sm" }: Props) {
 
   if (parts.live) {
     return (
-      <span className="font-mono text-ufc-red text-xs tracking-[2px]">LIVE</span>
+      <span className="font-mono text-ufc-red text-label-sm">LIVE</span>
     );
   }
 
-  const mainSize = size === "lg" ? "text-[64px]" : "text-[36px]";
-  const unitSize = size === "lg" ? "text-[28px]" : "text-[18px]";
+  const mainSize = size === "lg" ? "text-display-xl" : "text-[36px]";
+  const unitSize = size === "lg" ? "text-display-md" : "text-[18px]";
 
   return (
     <span
