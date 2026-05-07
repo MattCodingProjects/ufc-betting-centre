@@ -43,27 +43,27 @@ export default function EventHero({
 
   return (
     <Link href={`/events/${id}`}>
-      <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors cursor-pointer">
+      <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
         {/* Left: info */}
         <div className="p-6 border-r-2 border-ufc-border-soft">
-          <div className="flex items-center gap-2.5">
-            <span className="bg-ufc-red text-white px-2.5 py-[3px] font-mono text-[10px] font-bold tracking-[2px]">
+          <div className="flex items-center gap-3">
+            <span className="bg-ufc-red text-white px-3 py-1 font-mono text-label-sm font-bold">
               NEXT
             </span>
             <span className="font-mono text-[11px] text-ufc-gray-2">
               {dateLabel} · {(venue || location).toUpperCase()}
             </span>
           </div>
-          <div className="font-display text-[54px] text-white leading-[0.95] mt-2.5 tracking-wider">
+          <div className="font-display text-[54px] text-white leading-[0.95] mt-3 tracking-wider">
             {name}
           </div>
           {main_event && (
-            <div className="font-body text-sm text-ufc-gray-1 mt-2 leading-relaxed">
+            <div className="font-body text-body text-ufc-gray-1 mt-2 leading-relaxed">
               Main event —{" "}
               <span className="text-white font-bold">{main_event}</span>
             </div>
           )}
-          <div className="flex flex-col gap-2 mt-4 font-mono text-[10px] text-ufc-gray-2 tracking-wider">
+          <div className="flex flex-col gap-2 mt-4 font-mono text-label-sm text-ufc-gray-2">
             <span>
               <span className="text-white font-bold">{fight_count}</span> FIGHTS
             </span>
@@ -85,7 +85,7 @@ export default function EventHero({
           <div className="relative overflow-hidden h-full">
             <FighterPhoto src={fighter_a_photo} alt={fighter_a_name ?? "Fighter A"} inColor />
             {fighter_a_name && (
-              <div className="absolute bottom-2 left-2.5 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
+              <div className="absolute bottom-2 left-3 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
                 {fighter_a_name.toUpperCase()}
               </div>
             )}
@@ -93,25 +93,25 @@ export default function EventHero({
           <div className="relative overflow-hidden h-full">
             <FighterPhoto src={fighter_b_photo} alt={fighter_b_name ?? "Fighter B"} inColor />
             {fighter_b_name && (
-              <div className="absolute bottom-2 right-2.5 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
+              <div className="absolute bottom-2 right-3 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
                 {fighter_b_name.toUpperCase()}
               </div>
             )}
           </div>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-ufc-red text-white font-display text-3xl px-3 py-1 leading-none">
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-ufc-red text-white font-display text-display-md px-3 py-1 leading-none">
             VS
           </div>
         </div>
 
         {/* Right: countdown */}
         <div className="bg-ufc-darker p-6 flex flex-col justify-center">
-          <div className="font-mono text-[10px] text-ufc-gold tracking-[2px]">
+          <div className="font-mono text-label-sm text-ufc-gold">
             COUNTDOWN
           </div>
-          <div className="mt-1.5">
+          <div className="mt-2">
             <CountdownTimer targetDate={date} size="lg" />
           </div>
-          <div className="font-mono text-[11px] text-ufc-gray-2 mt-2.5">
+          <div className="font-mono text-[11px] text-ufc-gray-2 mt-3">
             → ENTER FIGHT CARD
           </div>
         </div>
