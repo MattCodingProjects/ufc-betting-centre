@@ -115,7 +115,7 @@ export default function FighterProfilePage() {
     return (
       <div className="bg-ufc-dark p-3 text-center">
         <p className="text-label-sm text-ufc-gray-1 uppercase">{label}</p>
-        <p className="text-mono-data text-white font-bold">{value != null ? `${value}${suffix}` : "—"}</p>
+        <p className="text-mono-data tabular-nums text-white font-bold">{value != null ? `${value}${suffix}` : "—"}</p>
       </div>
     );
   }
