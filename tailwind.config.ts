@@ -18,6 +18,7 @@ const config: Config = {
           red: "#e63946",
           gold: "#b8860b",
           teal: "#4ecdc4",
+          green: "#3ddc84",
           "gray-1": "#888888",
           "gray-2": "#666666",
         },

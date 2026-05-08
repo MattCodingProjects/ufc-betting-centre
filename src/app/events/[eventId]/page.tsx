@@ -17,11 +17,13 @@ interface FightData {
   fighter_a_losses: number;
   fighter_a_draws: number;
   fighter_a_probability: number | null;
+  fighter_a_photo: string | null;
   fighter_b_name: string;
   fighter_b_wins: number;
   fighter_b_losses: number;
   fighter_b_draws: number;
   fighter_b_probability: number | null;
+  fighter_b_photo: string | null;
   weight_class: string;
   card_position: string;
   bout_order?: number;
@@ -161,6 +163,7 @@ export default function FightCardPage() {
                 f.fighter_a_draws
               )}
               fighterAProbability={f.fighter_a_probability}
+              fighterAPhoto={f.fighter_a_photo}
               fighterBName={f.fighter_b_name}
               fighterBRecord={formatRecord(
                 f.fighter_b_wins,
@@ -168,6 +171,7 @@ export default function FightCardPage() {
                 f.fighter_b_draws
               )}
               fighterBProbability={f.fighter_b_probability}
+              fighterBPhoto={f.fighter_b_photo}
               weightClass={f.weight_class}
               variant="full"
             />

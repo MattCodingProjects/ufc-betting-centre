@@ -1,4 +1,5 @@
 import Link from "next/link";
+import FighterPhoto from "@/components/FighterPhoto";
 
 interface Props {
   id: number;
@@ -8,9 +9,11 @@ interface Props {
   fighterAName: string;
   fighterARecord: string;
   fighterAProbability: number | null;
+  fighterAPhoto?: string | null;
   fighterBName: string;
   fighterBRecord: string;
   fighterBProbability: number | null;
+  fighterBPhoto?: string | null;
   weightClass: string;
   recommendedBetPick?: string | null;
   recommendedBetConfidence?: number | null;
@@ -25,9 +28,11 @@ export default function FightRow({
   fighterAName,
   fighterARecord,
   fighterAProbability,
+  fighterAPhoto = null,
   fighterBName,
   fighterBRecord,
   fighterBProbability,
+  fighterBPhoto = null,
   weightClass,
   recommendedBetPick = null,
   recommendedBetConfidence = null,
@@ -68,7 +73,7 @@ export default function FightRow({
             {weightClass.toUpperCase()}
           </span>
           {showProb !== null ? (
-            <span className="font-display text-display-sm text-ufc-teal leading-none">
+            <span className="font-display text-display-sm text-ufc-green leading-none">
               {showProb}%
             </span>
           ) : (
@@ -84,56 +89,76 @@ export default function FightRow({
     <Link href={`/events/${eventId}/fights/${id}`}>
       <div className="border-2 border-white bg-ufc-dark mb-2.5 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
         <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
-          <div className="p-5 border-r-2 border-ufc-border-soft">
-            <div className="font-mono text-label-sm text-ufc-gray-2">
-              {contextLabel
-                ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
-                : weightClass.toUpperCase()}
-            </div>
-            <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
-              {fighterAName.toUpperCase()}
-            </div>
-            <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
-              {fighterARecord}
-            </div>
-            {probA !== null ? (
-              <div
-                className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
-              >
-                {probA}
-                <span className="text-4xl">%</span>
+          <div className="p-5 border-r-2 border-ufc-border-soft grid grid-cols-[1fr_auto] gap-4 items-end">
+            <div>
+              <div className="font-mono text-label-sm text-ufc-gray-2">
+                {contextLabel
+                  ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
+                  : weightClass.toUpperCase()}
               </div>
-            ) : (
-              <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
-                NO PREDICTION
+              <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
+                {fighterAName.toUpperCase()}
               </div>
-            )}
+              <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
+                {fighterARecord}
+              </div>
+              {probA !== null ? (
+                <div
+                  className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored ? "text-ufc-green" : "text-ufc-gray-1"}`}
+                >
+                  {probA}
+                  <span className="text-4xl">%</span>
+                </div>
+              ) : (
+                <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
+                  NO PREDICTION
+                </div>
+              )}
+            </div>
+            <div className="w-[160px] h-[180px] self-end overflow-hidden">
+              <FighterPhoto
+                src={fighterAPhoto}
+                alt={fighterAName}
+                inColor={aFavored === true}
+                className="w-full h-full object-cover"
+              />
+            </div>
           </div>
           <div className="flex items-center justify-center px-3.5 bg-ufc-darker">
             <div className="text-ufc-red font-display text-2xl">VS</div>
           </div>
-          <div className="p-5 text-right">
-            <div className="font-mono text-label-sm text-ufc-gray-2">
-              &nbsp;
+          <div className="p-5 grid grid-cols-[auto_1fr] gap-4 items-end">
+            <div className="w-[160px] h-[180px] self-end overflow-hidden">
+              <FighterPhoto
+                src={fighterBPhoto}
+                alt={fighterBName}
+                inColor={aFavored === false}
+                className="w-full h-full object-cover"
+              />
             </div>
-            <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
-              {fighterBName.toUpperCase()}
-            </div>
-            <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
-              {fighterBRecord}
-            </div>
-            {probB !== null ? (
-              <div
-                className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}
-              >
-                {probB}
-                <span className="text-4xl">%</span>
+            <div className="text-right">
+              <div className="font-mono text-label-sm text-ufc-gray-2">
+                &nbsp;
               </div>
-            ) : (
-              <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
-                NO PREDICTION
+              <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
+                {fighterBName.toUpperCase()}
               </div>
-            )}
+              <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
+                {fighterBRecord}
+              </div>
+              {probB !== null ? (
+                <div
+                  className={`font-display text-[78px] leading-[0.9] mt-3.5 tracking-tighter ${aFavored === false ? "text-ufc-green" : "text-ufc-gray-1"}`}
+                >
+                  {probB}
+                  <span className="text-4xl">%</span>
+                </div>
+              ) : (
+                <div className="font-mono text-label-sm text-ufc-gray-2 mt-3.5">
+                  NO PREDICTION
+                </div>
+              )}
+            </div>
           </div>
         </div>
         {recommendedBetPick && (
@@ -149,7 +174,7 @@ export default function FightRow({
             <div className="flex items-center gap-3.5">
               {recommendedBetConfidence !== null &&
                 recommendedBetConfidence !== undefined && (
-                  <div className="font-mono text-2xl text-ufc-teal font-extrabold">
+                  <div className="font-mono text-2xl text-ufc-green font-extrabold">
                     {Math.round(recommendedBetConfidence * 100)}%
                   </div>
                 )}

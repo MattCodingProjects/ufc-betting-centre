@@ -291,39 +291,44 @@ export default function CriticsHubPage() {
                     </div>
                   </div>
 
-                  {/* Per-critic picks */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
-                    {critics.map((c, idx) => {
-                      const pick = getCriticPick(fight.id, c);
+                  {/* Per-critic picks — only critics who actually picked */}
+                  {(() => {
+                    const pickers = critics
+                      .map((c) => ({ name: c, pick: getCriticPick(fight.id, c) }))
+                      .filter((p) => p.pick !== null);
+
+                    if (pickers.length === 0) {
                       return (
-                        <div
-                          key={c}
-                          className={`px-3 py-2.5 border-ufc-border-soft ${
-                            idx % 4 !== 3 ? "border-r" : ""
-                          } border-b`}
-                        >
-                          <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
-                            {c.toUpperCase()}
-                          </div>
-                          <div
-                            className={`font-display text-body-sm tracking-wide uppercase mt-0.5 truncate ${
-                              pick === "A"
-                                ? "text-ufc-teal"
-                                : pick === "B"
-                                  ? "text-ufc-red"
-                                  : "text-ufc-gray-2"
-                            }`}
-                          >
-                            {pick === "A"
-                              ? fight.fighter_a_name
-                              : pick === "B"
-                                ? fight.fighter_b_name
-                                : "—"}
-                          </div>
+                        <div className="px-4 py-3 font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
+                          NO CRITIC PICKS YET.
                         </div>
                       );
-                    })}
-                  </div>
+                    }
+
+                    return (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
+                        {pickers.map(({ name, pick }) => (
+                          <div
+                            key={name}
+                            className="px-3 py-2.5 border-r border-b border-ufc-border-soft"
+                          >
+                            <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
+                              {name.toUpperCase()}
+                            </div>
+                            <div
+                              className={`font-display text-body-sm tracking-wide uppercase mt-0.5 truncate ${
+                                pick === "A" ? "text-ufc-teal" : "text-ufc-red"
+                              }`}
+                            >
+                              {pick === "A"
+                                ? fight.fighter_a_name
+                                : fight.fighter_b_name}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
