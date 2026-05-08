@@ -1,9 +1,16 @@
+import sys
+import io
 import sqlite3
 import re
 import time
+import unicodedata
 import requests
 from bs4 import BeautifulSoup
 from config import DB_PATH, SCRAPE_DELAY
+
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
 
 
 def get_db():
@@ -42,8 +49,11 @@ def scrape_fighter_stats():
 
 
 def name_to_slug(name):
-    """Convert 'Khamzat Chimaev' to 'khamzat-chimaev' for UFC.com URLs."""
-    slug = name.lower().strip()
+    """Convert 'Mateusz Rębecki' to 'mateusz-rebecki' for UFC.com URLs."""
+    # Strip diacritics: ę -> e, á -> a, etc.
+    folded = unicodedata.normalize("NFKD", name)
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    slug = folded.lower().strip()
     slug = re.sub(r"[^a-z0-9\s-]", "", slug)
     slug = re.sub(r"\s+", "-", slug)
     return slug

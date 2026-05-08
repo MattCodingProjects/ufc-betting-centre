@@ -15,6 +15,7 @@ export async function POST() {
     { name: "Scraping events", script: "scrape_events.py" },
     { name: "Scraping fighter stats", script: "scrape_fighters.py" },
     { name: "Fetching social posts", script: "scrape_social.py" },
+    { name: "Scraping critic picks", script: "scrape_critics.py" },
     { name: "Generating AI analysis", script: "analyze.py" },
   ];
 
