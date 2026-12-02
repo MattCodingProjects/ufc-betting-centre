@@ -27,7 +27,7 @@ export default function RecommendedBet({ bets }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
       {bets.map((bet, i) => {
         const primary = i === 0;
         return (
