@@ -313,7 +313,7 @@ export default function ParlayPage() {
           ADD LEG
         </div>
         {loading ? (
-          <Skeleton kind="row" count={8} />
+          <Skeleton kind="row" count={2} />
         ) : error ? (
           <ErrorState
             title="Couldn't load parlay options"
