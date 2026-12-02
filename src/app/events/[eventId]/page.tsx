@@ -125,7 +125,7 @@ export default function FightCardPage() {
         ← EVENTS / {event.name.toUpperCase()}
       </Link>
 
-      <div className="grid grid-cols-[1fr_auto] gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
         <div>
           <div className="font-mono text-label-sm text-ufc-gold tracking-[2px]">
             {dateLabel} ·{" "}
@@ -135,7 +135,7 @@ export default function FightCardPage() {
             {event.name}
           </div>
         </div>
-        <div className="text-right">
+        <div className="sm:text-right">
           <div className="font-mono text-label-sm text-ufc-gray-2">COUNTDOWN</div>
           <div className="mt-1">
             <CountdownTimer targetDate={event.date} />
