@@ -40,7 +40,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   spots on upcoming cards: moneyline sides (AI probability against the
   de-vigged latest price, same rule as the value panel) and priced
   recommended bets (Claude's confidence against the latest price, vig not
-  removed). Each row shows price, model and fair probability, edge, EV per
+  removed; a recommended "X to win" is left out when X's moneyline side is
+  already listed, so no side is counted twice). Each row shows price, model and fair probability, edge, EV per
   $100 and a stake from your bankroll settings. The hero counts the next
   card's value spots (edge of 2 points or more).
 - **EDGE chips** (event page): an upcoming fight with a positive model edge

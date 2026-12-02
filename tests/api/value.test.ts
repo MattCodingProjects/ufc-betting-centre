@@ -95,6 +95,65 @@ describe("GET /api/value ranking", () => {
     expect(body.eventCounts["1"]).toBeGreaterThanOrEqual(ranked);
   });
 
+  it("counts a fighter's moneyline once, keeping the de-vigged ml spot over a recommended moneyline bet", async () => {
+    const { parsePick } = await import("@/lib/parlay");
+    const sidesOf = (fightId: number) =>
+      writeDb((db) =>
+        db
+          .prepare(
+            `SELECT f.fighter_a_id AS fighterAId, fa.name AS fighterAName, f.fighter_b_id AS fighterBId, fb.name AS fighterBName
+             FROM fights f JOIN fighters fa ON fa.id = f.fighter_a_id JOIN fighters fb ON fb.id = f.fighter_b_id
+             WHERE f.id = ?`
+          )
+          .get(fightId)
+      ) as { fighterAId: number; fighterAName: string; fighterBId: number; fighterBName: string };
+    const mlFighter = (s: ValueResponse["spots"][number]) => {
+      if (s.kind === "moneyline") return s.fighterId;
+      const pick = parsePick({ label: s.label }, sidesOf(s.fightId));
+      return pick?.kind === "moneyline" ? pick.fighterId : null;
+    };
+
+    const before = await getValue("?limit=50");
+    const seen = new Set<string>();
+    for (const s of before.body.spots) {
+      const fighter = mlFighter(s);
+      if (fighter === null) continue;
+      const key = `${s.fightId}|${fighter}`;
+      expect(seen.has(key), `duplicate moneyline for fighter ${fighter} on fight ${s.fightId}`).toBe(false);
+      seen.add(key);
+    }
+
+    // Removing every recommended moneyline bet that shadows a priced ml side
+    // must change neither the counts nor the total.
+    const shadowed = writeDb((db) =>
+      db
+        .prepare(
+          `SELECT rb.* FROM recommended_bets rb JOIN fights f ON f.id = rb.fight_id
+           JOIN fighters fa ON fa.id = f.fighter_a_id JOIN fighters fb ON fb.id = f.fighter_b_id
+           WHERE rb.pick IN (fa.name || ' to win', fb.name || ' to win')`
+        )
+        .all()
+    ) as Record<string, unknown>[];
+    expect(shadowed.length).toBeGreaterThan(0);
+    writeDb((db) => {
+      for (const row of shadowed) db.prepare("DELETE FROM recommended_bets WHERE id = ?").run(row.id);
+    });
+    try {
+      const after = await getValue("?limit=50");
+      expect(after.body.eventCounts).toEqual(before.body.eventCounts);
+      expect(after.body.total).toBe(before.body.total);
+    } finally {
+      writeDb((db) => {
+        for (const row of shadowed) {
+          const cols = Object.keys(row);
+          db.prepare(`INSERT INTO recommended_bets (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(
+            ...cols.map((c) => row[c])
+          );
+        }
+      });
+    }
+  });
+
   it("leaves out settled fights", async () => {
     const before = await getValue("?limit=50");
     const target = before.body.spots[0];

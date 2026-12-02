@@ -2,6 +2,7 @@ import { getDb } from "@/lib/db";
 import { intParam, jsonOk, withErrorHandling } from "@/lib/api";
 import { EVENT_IS_CURRENT, currentEventsOrderSql } from "@/lib/eventDates";
 import { assess, normalizeSelection } from "@/lib/odds";
+import { parsePick } from "@/lib/parlay";
 
 /**
  * GET /api/value?limit=5: the best expected-value spots on current
@@ -12,7 +13,10 @@ import { assess, normalizeSelection } from "@/lib/odds";
  *   latest price when the two carry a non-negative margin (the fight page
  *   rule, via assess() in src/lib/odds.ts);
  * - priced recommended bets: the bet's confidence vs the latest price of
- *   its selection (`bet:<normalized pick>`), vig not removed.
+ *   its selection (`bet:<normalized pick>`), vig not removed. A bet that is
+ *   a plain moneyline ("X to win") on a fighter who already has an `ml:`
+ *   spot on that fight is left out, so each side is counted once (the
+ *   de-vigged moneyline spot is kept).
  *
  * Settled fights (a winner or a result method) and spots without a model
  * probability or a price are left out. `spots` holds only positive-EV spots,
@@ -203,11 +207,11 @@ async function getValue(request: Request) {
     fighterId: number | null,
     modelProb: number | null,
     opposing: PriceRow | undefined
-  ) {
+  ): boolean {
     const price = priceOf.get(`${fight.fight_id}|${selection}`);
-    if (!price || modelProb == null || !Number.isFinite(modelProb)) return;
+    if (!price || modelProb == null || !Number.isFinite(modelProb)) return false;
     const a = assess(modelProb, price.odds_decimal, NO_SIZING, opposing?.odds_decimal ?? null);
-    if (!a || a.edge === null || a.ev === null) return;
+    if (!a || a.edge === null || a.ev === null) return false;
     all.push({
       kind,
       selection,
@@ -232,6 +236,7 @@ async function getValue(request: Request) {
       book: price.book,
       capturedAt: toIso(price.captured_at),
     });
+    return true;
   }
 
   for (const f of fights) {
@@ -240,8 +245,9 @@ async function getValue(request: Request) {
       [f.fighter_a_id, f.fighter_a_name, f.fighter_b_id],
       [f.fighter_b_id, f.fighter_b_name, f.fighter_a_id],
     ];
+    const mlSpots = new Set<number>();
     for (const [fighterId, name, otherId] of sides) {
-      add(
+      const added = add(
         f,
         "moneyline",
         `ml:${fighterId}`,
@@ -251,12 +257,22 @@ async function getValue(request: Request) {
         modelOf.get(`${f.fight_id}|${fighterId}`) ?? null,
         priceOf.get(`${f.fight_id}|ml:${otherId}`)
       );
+      if (added) mlSpots.add(fighterId);
     }
+    const fightSides = {
+      fighterAId: f.fighter_a_id,
+      fighterAName: f.fighter_a_name,
+      fighterBId: f.fighter_b_id,
+      fighterBName: f.fighter_b_name,
+    };
     const seen = new Set<string>();
     for (const b of betsOf.get(f.fight_id) ?? []) {
       const selection = normalizeSelection(b.pick);
       if (selection === "bet:" || seen.has(selection)) continue;
       seen.add(selection);
+      // "X to win" duplicates X's ml: spot; keep the de-vigged one.
+      const pick = parsePick({ label: b.pick }, fightSides);
+      if (pick?.kind === "moneyline" && mlSpots.has(pick.fighterId)) continue;
       add(f, "bet", selection, b.pick, b.bet_type, null, b.confidence, undefined);
     }
   }
