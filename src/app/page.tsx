@@ -53,9 +53,13 @@ export default function EventsPage() {
     message: null,
   });
 
-  async function loadEvents() {
-    setLoading(true);
-    setError(null);
+  // `silent` reloads (after Refresh data) keep the current list on screen
+  // instead of swapping it for skeletons, and keep it if the reload fails.
+  async function loadEvents({ silent = false }: { silent?: boolean } = {}) {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await fetch("/api/events");
       if (!res.ok) {
@@ -63,9 +67,10 @@ export default function EventsPage() {
       }
       const text = await res.text();
       setEvents(text ? JSON.parse(text) : []);
+      setError(null);
     } catch (err) {
       console.error("loadEvents failed:", err);
-      setError("fetch-failed");
+      if (!silent) setError("fetch-failed");
     } finally {
       setLoading(false);
     }
@@ -133,7 +138,7 @@ export default function EventsPage() {
                 status: "done",
                 message: msg,
               }));
-              await loadEvents();
+              await loadEvents({ silent: events.length > 0 });
               setTimeout(
                 () =>
                   setProgress((prev) => ({
