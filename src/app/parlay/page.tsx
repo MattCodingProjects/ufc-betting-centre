@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import BankrollSettings from "@/components/BankrollSettings";
 import LogBetDialog, { LOG_BET_BUTTON, type LogBetLeg } from "@/components/LogBetDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -99,6 +99,13 @@ export default function ParlayPage() {
   const [stakeText, setStakeText] = useState(DEFAULT_STAKE);
   const [logging, setLogging] = useState(false);
   const formId = useId();
+  const fightSelectRef = useRef<HTMLSelectElement>(null);
+  const slipHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Where focus goes once the next slip change has rendered, so it is not
+  // lost on a disabled ADD button or a removed leg.
+  const pendingFocus = useRef<{ kind: "fight" } | { kind: "heading" } | { kind: "remove"; legId: string } | null>(
+    null
+  );
 
   async function fetchOptions() {
     setLoading(true);
@@ -130,6 +137,19 @@ export default function ParlayPage() {
     }
     setLoaded(true);
   }, []);
+
+  // Move focus after an add, remove or clear has rendered.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    let el: HTMLElement | null = null;
+    if (target.kind === "fight") el = fightSelectRef.current;
+    else if (target.kind === "remove") {
+      el = document.querySelector<HTMLElement>(`[data-remove-leg="${CSS.escape(target.legId)}"]`);
+    }
+    (el ?? slipHeadingRef.current)?.focus();
+  }, [legs]);
 
   // Persist legs
   useEffect(() => {
@@ -270,6 +290,7 @@ export default function ParlayPage() {
       return;
     }
 
+    pendingFocus.current = { kind: "fight" };
     setLegs((prev) => [...prev, candidate]);
     setSelectedMarketId(null);
   }
@@ -279,10 +300,15 @@ export default function ParlayPage() {
   }
 
   function removeLeg(legId: string) {
+    // Focus the next leg's remove button, else the slip heading.
+    const i = legs.findIndex((l) => l.legId === legId);
+    const next = i >= 0 ? legs[i + 1] : undefined;
+    pendingFocus.current = next ? { kind: "remove", legId: next.legId } : { kind: "heading" };
     setLegs((prev) => prev.filter((l) => l.legId !== legId));
   }
 
   function clearAll() {
+    pendingFocus.current = { kind: "fight" };
     setLegs([]);
     setAddError(null);
   }
@@ -533,6 +559,7 @@ export default function ParlayPage() {
                   Fight
                 </label>
                 <select
+                  ref={fightSelectRef}
                   id={`${formId}-fight`}
                   value={selectedFightId ?? ""}
                   onChange={(e) => {
@@ -601,9 +628,14 @@ export default function ParlayPage() {
 
       {/* Legs list */}
       <div className="flex justify-between items-center mb-3">
-        <div className="text-label-sm font-mono text-ufc-gray-2">
+        <h2
+          ref={slipHeadingRef}
+          tabIndex={-1}
+          className="text-label-sm font-mono text-ufc-gray-2 font-normal"
+          data-testid="slip-heading"
+        >
           {legWord(legs.length)} ON SLIP
-        </div>
+        </h2>
         {legs.length > 0 && (
           <button
             type="button"
@@ -649,6 +681,7 @@ export default function ParlayPage() {
                 <button
                   type="button"
                   onClick={() => removeLeg(leg.legId)}
+                  data-remove-leg={leg.legId}
                   className="text-ufc-gray-2 hover:text-ufc-red font-display text-display-sm leading-none transition-colors"
                   title="Remove leg"
                 >
