@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import LogBetDialog, { LOG_BET_BUTTON } from "@/components/LogBetDialog";
 import OddsInput from "@/components/OddsInput";
 import { edgeTone, formatEdge, saveOdds, sourceLabel, StakeValue } from "@/components/ValuePanel";
 import { useBankroll } from "@/lib/useBankroll";
@@ -92,6 +93,7 @@ function BetCard({
 }) {
   const { settings } = useBankroll();
   const [entering, setEntering] = useState(false);
+  const [logging, setLogging] = useState(false);
   const selection = normalizeSelection(bet.pick);
   const line = odds?.bets[selection] ?? null;
   const current = line?.current ?? null;
@@ -180,15 +182,37 @@ function BetCard({
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setEntering(true)}
-                  className="mt-3 border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-3 py-2 transition-colors duration-fast ease-mech hover:text-white hover:border-white"
-                >
-                  {current ? "UPDATE PRICE" : "ADD PRICE"}
-                  <span className="sr-only"> for {bet.pick}</span>
-                </button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEntering(true)}
+                    className="border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-3 py-2 transition-colors duration-fast ease-mech hover:text-white hover:border-white"
+                  >
+                    {current ? "UPDATE PRICE" : "ADD PRICE"}
+                    <span className="sr-only"> for {bet.pick}</span>
+                  </button>
+                  <button type="button" onClick={() => setLogging(true)} className={LOG_BET_BUTTON}>
+                    LOG BET
+                    <span className="sr-only"> on {bet.pick}</span>
+                  </button>
+                </div>
               ))}
+            {logging && (
+              <LogBetDialog
+                legs={[
+                  {
+                    fightId,
+                    selection: bet.pick,
+                    market: BET_MARKETS[bet.bet_type] ?? "other",
+                    label: bet.pick,
+                    odds: current?.odds ?? null,
+                  },
+                ]}
+                defaultStake={a && !a.noBet ? a.stake : null}
+                modelProbability={bet.confidence}
+                onClose={() => setLogging(false)}
+              />
+            )}
           </div>
         </div>
       )}

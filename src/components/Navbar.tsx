@@ -31,6 +31,7 @@ const NAV_LINKS: { href: string; label: string; exact?: boolean }[] = [
   { href: "/", label: "EVENTS", exact: true },
   { href: "/events", label: "PAST", exact: true },
   { href: "/parlay", label: "PARLAY" },
+  { href: "/ledger", label: "LEDGER" },
   { href: "/critics", label: "CRITICS" },
   { href: "/fighters", label: "FIGHTERS" },
   { href: "/accuracy", label: "ACCURACY" },
@@ -53,8 +54,8 @@ export default function Navbar() {
   }
 
   // Below lg the links get their own full-width row under the logo and the
-  // LAST SYNC indicator: a 3 x 2 grid below sm (six links do not fit in one
-  // 375 px row), one row from sm.
+  // LAST SYNC indicator: a 4-column grid below sm (two rows; seven links do
+  // not fit in one 375 px row), one row from sm.
   return (
     <nav
       aria-label="Main"
@@ -66,7 +67,7 @@ export default function Navbar() {
       >
         UFC<span className="text-ufc-red">·</span>BC
       </Link>
-      <div className="order-last lg:order-none basis-full lg:basis-auto grid grid-cols-3 justify-items-start gap-x-4 gap-y-2 sm:flex sm:gap-x-6 font-mono text-label-sm">
+      <div className="order-last lg:order-none basis-full lg:basis-auto grid grid-cols-4 justify-items-start gap-x-4 gap-y-2 sm:flex sm:gap-x-6 font-mono text-label-sm">
         {NAV_LINKS.map(({ href, label, exact }) => {
           const active = isActive(href, exact);
           return (

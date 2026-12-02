@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import BankrollSettings from "@/components/BankrollSettings";
 import LineSparkline from "@/components/LineSparkline";
+import LogBetDialog, { LOG_BET_BUTTON } from "@/components/LogBetDialog";
 import OddsInput from "@/components/OddsInput";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -197,6 +198,7 @@ function ValueGrid({
             key={side.id}
             fightId={fightId}
             side={side}
+            matchup={`${sides[0].name} vs ${sides[1].name}`}
             line={lines[i]}
             opposing={currents[1 - i]}
             settings={settings}
@@ -246,6 +248,7 @@ export function StakeValue({ a, settled }: { a: Assessment | null; settled: bool
 function SideCard({
   fightId,
   side,
+  matchup,
   line,
   opposing,
   settings,
@@ -255,6 +258,7 @@ function SideCard({
 }: {
   fightId: number;
   side: ValueSide;
+  matchup: string;
   line: OddsLine | null;
   opposing: number | null;
   settings: BankrollPrefs;
@@ -264,6 +268,7 @@ function SideCard({
 }) {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [logging, setLogging] = useState(false);
   const current = line?.current ?? null;
   const open = line?.open ?? null;
   const fmt = (d: number) => formatOdds(d, settings.oddsFormat);
@@ -342,6 +347,32 @@ function SideCard({
 
       {!settled && (
         <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => setLogging(true)}
+            className={`${LOG_BET_BUTTON} mb-3`}
+            data-testid={`log-bet-${side.id}`}
+          >
+            LOG BET
+            <span className="sr-only"> on {side.name} to win</span>
+          </button>
+          {logging && (
+            <LogBetDialog
+              legs={[
+                {
+                  fightId,
+                  selection: `ml:${side.id}`,
+                  market: "moneyline",
+                  label: side.name,
+                  matchup,
+                  odds: current?.odds ?? null,
+                },
+              ]}
+              defaultStake={a && !a.noBet ? a.stake : null}
+              modelProbability={side.modelProb}
+              onClose={() => setLogging(false)}
+            />
+          )}
           <OddsInput
             label="ENTER LINE"
             subject={side.name}

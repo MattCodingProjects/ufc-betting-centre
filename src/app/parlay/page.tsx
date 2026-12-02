@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import BankrollSettings from "@/components/BankrollSettings";
+import LogBetDialog, { LOG_BET_BUTTON, type LogBetLeg } from "@/components/LogBetDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -15,6 +16,7 @@ import {
   kellyLabel,
   parseOddsInput,
   type OddsFormat,
+  type OddsMarket,
 } from "@/lib/odds";
 import {
   combine,
@@ -33,6 +35,13 @@ const RESULTS_POLL_MS = 20_000;
 // Matches the cap enforced by /api/parlay/results.
 const MAX_RESULT_IDS = 100;
 const DEFAULT_STAKE = "10";
+
+/** Ledger market of a slip leg, from its options category. */
+function legMarket(leg: SlipLeg): OddsMarket {
+  if (leg.selection.startsWith("ml:")) return "moneyline";
+  const c = leg.category.toLowerCase();
+  return c === "moneyline" || c === "method" || c === "rounds" ? c : "other";
+}
 
 const GRADE_TEXT_CLASS: Record<LegGrade, string> = {
   WON: "text-green-400",
@@ -85,6 +94,7 @@ export default function ParlayPage() {
   const [loaded, setLoaded] = useState(false);
   const [editingBankroll, setEditingBankroll] = useState(false);
   const [stakeText, setStakeText] = useState(DEFAULT_STAKE);
+  const [logging, setLogging] = useState(false);
   const formId = useId();
 
   async function fetchOptions() {
@@ -447,6 +457,39 @@ export default function ParlayPage() {
             </span>
           </Metric>
         </dl>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-4">
+          <button
+            type="button"
+            onClick={() => setLogging(true)}
+            disabled={legs.length === 0}
+            className={LOG_BET_BUTTON}
+            data-testid="log-parlay"
+          >
+            {legs.length > 1 ? "LOG PARLAY" : "LOG BET"}
+            <span className="sr-only"> to the ledger</span>
+          </button>
+          <span className="font-mono text-label-sm text-ufc-gray-2">
+            {legs.length === 0 ? "ADD LEGS TO LOG THE SLIP" : "SAVES THE SLIP WITH EACH LEG'S PRICE TO YOUR LEDGER"}
+          </span>
+        </div>
+        {logging && legs.length > 0 && (
+          <LogBetDialog
+            legs={legs.map(
+              (leg): LogBetLeg => ({
+                fightId: leg.fightId,
+                selection: leg.selection,
+                market: legMarket(leg),
+                label: leg.label,
+                matchup: leg.matchup,
+                odds: leg.odds ?? null,
+              })
+            )}
+            defaultStake={stakeAmount}
+            modelProbability={combined.modelLegs === combined.activeLegs ? combined.probability : null}
+            onClose={() => setLogging(false)}
+          />
+        )}
 
         {correlated.size > 0 && (
           <p className="font-mono text-label-sm text-ufc-gold mt-4" role="status">
