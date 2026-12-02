@@ -28,7 +28,7 @@ const SURFACE = "#0d0d0d";
 const GRID = "#1f1f1f";
 const REF = "#333333";
 const AXIS_TEXT = "#888888";
-const SOFT_TEXT = "#666666";
+const SOFT_TEXT = "#808080";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 

@@ -20,7 +20,7 @@ const config: Config = {
           teal: "#4ecdc4",
           green: "#3ddc84",
           "gray-1": "#888888",
-          "gray-2": "#666666",
+          "gray-2": "#808080",
         },
       },
       fontFamily: {
