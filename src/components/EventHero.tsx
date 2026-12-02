@@ -43,9 +43,9 @@ export default function EventHero({
 
   return (
     <Link href={`/events/${id}`} className="block">
-      <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
+      <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-1 md:grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
         {/* Left: info */}
-        <div className="p-6 border-r-2 border-ufc-border-soft">
+        <div className="p-6 border-b-2 md:border-b-0 md:border-r-2 border-ufc-border-soft">
           <div className="flex items-center gap-3">
             <span className="bg-ufc-red text-white px-3 py-1 font-mono text-label-sm font-bold">
               NEXT
@@ -54,7 +54,7 @@ export default function EventHero({
               {dateLabel} · {(venue || location).toUpperCase()}
             </span>
           </div>
-          <div className="font-display text-[54px] text-white leading-[0.95] mt-3 tracking-wider">
+          <div className="font-display text-[40px] sm:text-[54px] text-white leading-[0.95] mt-3 tracking-wider">
             {name}
           </div>
           {main_event && (
@@ -81,7 +81,7 @@ export default function EventHero({
         </div>
 
         {/* Middle: fighter photos */}
-        <div className="grid grid-cols-2 border-r-2 border-ufc-border-soft relative bg-ufc-darker">
+        <div className="grid grid-cols-2 min-h-[200px] md:min-h-0 border-b-2 md:border-b-0 md:border-r-2 border-ufc-border-soft relative bg-ufc-darker">
           <div className="relative overflow-hidden h-full">
             <FighterPhoto src={fighter_a_photo} alt={fighter_a_name ?? "Fighter A"} inColor />
             {fighter_a_name && (
