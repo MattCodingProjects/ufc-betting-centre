@@ -40,6 +40,20 @@ npm run dev
 
 ---
 
+## Demo data (offline, no scraping)
+
+If the scraper sites are unreachable (sandbox, CI, no network) or you just want the UI populated, seed fictional demo data instead:
+
+```bash
+python3 scraper/seed_demo.py           # creates database/ufc.db if needed and seeds it
+python3 scraper/seed_demo.py --reset   # delete existing demo rows, then seed fresh
+python3 scraper/seed_demo.py --remove  # delete demo rows only
+```
+
+Stdlib only, so no venv is needed. It adds 3 upcoming and 2 recently completed events (all named `Demo ...`), invented fighters with full stats, AI picks, recommended bets, critic picks, social posts, and results for the completed events (so accuracy and parlay grading have data). Nothing in it is real fight data. Event dates are relative to today, so rerun with `--reset` when the upcoming events slip into the past. The script prints the event, fight and fighter ids to use in URLs.
+
+---
+
 ## Switching between Mac and Windows (already set up before)
 
 Each OS needs its own native `better-sqlite3` binary. After pulling new code on the OS you're switching back to:
