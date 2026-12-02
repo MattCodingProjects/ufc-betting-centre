@@ -1,5 +1,11 @@
 import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
 
+import config
 import scrape_social as ss
 from http_client import FetchError
 
@@ -146,3 +152,53 @@ def test_rate_limit_after_event_searches_keeps_every_fights_posts(db, fixture_te
     ss.scrape_social_posts(db=db, client=FakeClient({MMA: flaky, BETTING: flaky}))
     assert _posts(db, main) == ["https://www.reddit.com/old-main"]
     assert _posts(db, prelim) == ["https://www.reddit.com/old-prelim"]
+
+
+# --- Reddit User-Agent ------------------------------------------------------------
+
+# Reddit's recommended form: <platform>:<app id>:<version> (by /u/<username>)
+REDDIT_UA_RE = re.compile(r"^[a-z]+:[A-Za-z0-9._-]+:v\d+(\.\d+)* \(by /u/[A-Za-z0-9_-]+\)$")
+
+
+def test_default_reddit_user_agent_follows_reddit_format():
+    assert REDDIT_UA_RE.match(config.REDDIT_USER_AGENT_DEFAULT)
+    # A placeholder, not a real account.
+    assert "/u/your_reddit_username" in config.REDDIT_USER_AGENT_DEFAULT
+
+
+def test_reddit_headers_use_the_configured_user_agent(monkeypatch):
+    monkeypatch.setattr(config, "REDDIT_USER_AGENT", "script:test-app:v9 (by /u/someone)")
+    assert ss.reddit_headers() == {"User-Agent": "script:test-app:v9 (by /u/someone)",
+                                   "Accept": "application/json"}
+
+
+def test_scraper_builds_its_client_with_the_reddit_headers(db, monkeypatch):
+    seen = {}
+
+    class Capture:
+        def __init__(self, headers=None, **kwargs):
+            seen["headers"] = headers
+
+    monkeypatch.setattr(ss, "HttpClient", Capture)
+    monkeypatch.setattr(config, "REDDIT_USER_AGENT", "script:x:v1 (by /u/y)")
+    ss.scrape_social_posts(db=db)  # no next event: returns before any request
+    assert seen["headers"]["User-Agent"] == "script:x:v1 (by /u/y)"
+
+
+def _user_agent_with_env(value):
+    env = {k: v for k, v in os.environ.items() if k != "REDDIT_USER_AGENT"}
+    if value is not None:
+        env["REDDIT_USER_AGENT"] = value
+    out = subprocess.run(
+        [sys.executable, "-c", "import config; print(config.REDDIT_USER_AGENT)"],
+        cwd=Path(ss.__file__).resolve().parent, env=env,
+        capture_output=True, text=True, check=True,
+    )
+    return out.stdout.strip()
+
+
+def test_reddit_user_agent_env_override_and_blank_fallback():
+    default = config.REDDIT_USER_AGENT_DEFAULT
+    assert _user_agent_with_env(None) == default
+    assert _user_agent_with_env("   ") == default
+    assert _user_agent_with_env("script:mine:v2 (by /u/me)") == "script:mine:v2 (by /u/me)"

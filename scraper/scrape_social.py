@@ -12,13 +12,21 @@ import logging
 import sys
 from datetime import datetime, timezone
 
+import config
 from common import NEXT_EVENT_SQL, RunStats, atomic, get_db, setup_logging
 from http_client import FetchError, HttpClient
 
 log = logging.getLogger("scraper.social")
 
-# Reddit asks API clients for a descriptive User-Agent rather than a browser one.
-REDDIT_HEADERS = {"User-Agent": "UFCBettingCentre/1.0", "Accept": "application/json"}
+
+def reddit_headers():
+    """Headers for Reddit. Reddit asks API clients for a unique, descriptive
+    User-Agent ('<platform>:<app id>:<version> (by /u/<username>)') rather
+    than a browser one; it comes from config.REDDIT_USER_AGENT (env
+    REDDIT_USER_AGENT), read at call time."""
+    return {"User-Agent": config.REDDIT_USER_AGENT, "Accept": "application/json"}
+
+
 REDDIT_SEARCH_URL = "https://www.reddit.com/r/{subreddit}/search.json"
 
 # Keywords that indicate a post is about predictions/analysis, not random mentions
@@ -184,7 +192,7 @@ def _search(client, stats, subreddit, query, limit):
 def scrape_social_posts(db=None, client=None):
     stats = RunStats("social")
     searches = RunStats("reddit searches")
-    client = client or HttpClient(headers=REDDIT_HEADERS)
+    client = client or HttpClient(headers=reddit_headers())
     own_db = db is None
     db = db or get_db()
     try:
