@@ -30,15 +30,15 @@ export default function Navbar() {
   }
 
   return (
-    <nav className="border-b-2 border-white px-8 py-4 flex justify-between items-center">
-      <div className="flex items-center gap-6">
+    <nav className="border-b-2 border-white px-4 sm:px-8 py-4 flex justify-between items-center">
+      <div className="flex items-center gap-4 sm:gap-6">
         <Link
           href="/"
           className="font-display text-display-sm text-white"
         >
           UFC<span className="text-ufc-red">·</span>BC
         </Link>
-        <div className="flex gap-6 font-mono text-label-sm">
+        <div className="flex gap-3 sm:gap-6 font-mono text-label-sm">
           <Link href="/" className={navLinkClass(isActive("/") && pathname === "/")}>
             EVENTS
           </Link>
@@ -53,7 +53,7 @@ export default function Navbar() {
           </Link>
         </div>
       </div>
-      <div className="font-mono text-label-sm text-ufc-gray-2">
+      <div className="hidden sm:block font-mono text-label-sm text-ufc-gray-2">
         LAST SYNC · {now}
       </div>
     </nav>
