@@ -134,3 +134,60 @@ export function round(x: number | null, digits = 4): number | null {
   const f = 10 ** digits;
   return Math.round(x * f) / f;
 }
+
+/** Hit count and scores for one slice of AI picks (an event, a weight class). */
+export interface AccuracyGroup {
+  key: string;
+  label: string;
+  n: number;
+  correct: number;
+  /** Whole percent, null when n is 0. */
+  accuracy: number | null;
+  brier: number | null;
+}
+
+export interface EventAccuracy extends AccuracyGroup {
+  eventId: number;
+  date: string;
+}
+
+/**
+ * A reference forecaster scored on the decided fights where both it and the
+ * AI have a pick, with the AI's numbers on those same fights.
+ */
+export interface Baseline {
+  n: number;
+  correct: number;
+  accuracy: number | null;
+  brier: number | null;
+  aiCorrect: number;
+  aiBrier: number | null;
+}
+
+/** GET /api/accuracy (always present; the shape predates ?detail=1). */
+export interface AccuracySummary {
+  accuracy: number | null;
+  correct: number;
+  total: number;
+  message?: string;
+}
+
+/** GET /api/accuracy?detail=1: the summary plus the breakdown. */
+export interface AccuracyDetail extends AccuracySummary {
+  brier: number | null;
+  logLoss: number | null;
+  calibration: CalibrationBucket[];
+  byCardPosition: AccuracyGroup[];
+  byWeightClass: AccuracyGroup[];
+  /** AI picks that named a method on fights with a known method; correct = winner and method right. */
+  method: { n: number; correct: number };
+  baselines: {
+    coinflipBrier: 0.25;
+    /** Majority of critics per fight (ties excluded); p = majority vote share. */
+    criticConsensus: Baseline;
+    /** Shorter closing moneyline (last snapshot before the event start); p = de-vigged price. */
+    marketFavourite: Baseline;
+  };
+  /** Most recent event first. */
+  byEvent: EventAccuracy[];
+}
