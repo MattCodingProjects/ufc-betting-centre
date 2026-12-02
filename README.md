@@ -145,6 +145,7 @@ Scripts run by hand read only the shell environment.
 | `UFC_RECORD_RUNS` | `1` | scrapers, refresh route | `0`, `false`, `no` or `off` stops recording runs in `scraper_runs` (the test suites do this). |
 | `UFC_RUN_ORIGIN` | `script` | scrapers | Origin stored with each run: `script`, `refresh` or `demo`. The refresh route sets `refresh`. |
 | `SCRAPER_PYTHON` | `scraper/venv/bin/python3` (`scraper\venv\Scripts\python.exe` on Windows) | refresh route | Python interpreter the refresh button runs the scrapers with. |
+| `UFC_ALLOWED_HOSTS` | none | app (`/api/refresh`, `/api/odds` writes) | Comma-separated extra host names (a port is ignored) the app may be reached under for requests that change data, e.g. `ufc.lan,192.168.1.20`. `localhost`, `127.0.0.1` and `::1` are always allowed; any other Host header gets 403, which blocks DNS rebinding. |
 
 `scraper/README.md` covers the scrapers in more depth.
 

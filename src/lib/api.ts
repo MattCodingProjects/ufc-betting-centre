@@ -203,14 +203,56 @@ export async function readJsonBody(
   }
 }
 
+/** Host names a mutating request may be addressed to without configuration. */
+const DEFAULT_ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "::1"];
+
+/** Lower-cased host name without port or IPv6 brackets, or null if unparseable. */
+function hostnameOf(hostHeader: string): string | null {
+  const value = hostHeader.trim().toLowerCase();
+  if (!value) return null;
+  // A bare IPv6 address ("::1") is not valid in a URL authority.
+  if (!value.startsWith("[") && value.split(":").length > 2) return value;
+  try {
+    return new URL(`http://${value}`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Host names allowed in the Host header of mutating requests: localhost,
+ * 127.0.0.1 and ::1, plus the comma-separated UFC_ALLOWED_HOSTS (for
+ * serving the app under another name, e.g. a LAN address). Read per call so
+ * a changed environment applies without a restart in tests.
+ */
+export function allowedHostnames(): Set<string> {
+  const names = new Set<string>();
+  const extra = (process.env.UFC_ALLOWED_HOSTS ?? "").split(",");
+  for (const entry of [...DEFAULT_ALLOWED_HOSTS, ...extra]) {
+    const name = hostnameOf(entry);
+    if (name) names.add(name);
+  }
+  return names;
+}
+
 /**
  * Guards mutating endpoints against cross-site requests. Returns a 403
  * response when the request comes from another origin, or null when it may
- * proceed. Requests without an Origin header and without
- * `Sec-Fetch-Site: cross-site` (curl, scripts) are allowed.
+ * proceed.
+ *
+ * The Host header's host name must be in allowedHostnames(): a DNS
+ * rebinding page (evil.example resolving to 127.0.0.1) is same-origin with
+ * itself, so only the Host it sends gives it away. Then an Origin header, if
+ * present, must match the request's host. Requests without an Origin header
+ * and without `Sec-Fetch-Site: cross-site` (curl, scripts) are allowed.
  */
 export function requireSameOrigin(request: Request): NextResponse | null {
   const forbidden = () => jsonError(403, "Cross-origin request refused");
+
+  const requestUrl = new URL(request.url);
+  const host = request.headers.get("host");
+  const hostname = hostnameOf(host ?? requestUrl.host);
+  if (hostname === null || !allowedHostnames().has(hostname)) return forbidden();
 
   const origin = request.headers.get("origin");
   if (origin !== null) {
@@ -221,8 +263,7 @@ export function requireSameOrigin(request: Request): NextResponse | null {
       return forbidden();
     }
     const allowedHosts = new Set<string>();
-    allowedHosts.add(new URL(request.url).host);
-    const host = request.headers.get("host");
+    allowedHosts.add(requestUrl.host);
     if (host) allowedHosts.add(host);
     const forwarded = request.headers.get("x-forwarded-host");
     if (forwarded) allowedHosts.add(forwarded.split(",")[0].trim());

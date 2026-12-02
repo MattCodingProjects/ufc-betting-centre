@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
+  allowedHostnames,
   enumParam,
   idParam,
   intParam,
@@ -179,6 +180,12 @@ describe("readJsonBody", () => {
 });
 
 describe("requireSameOrigin", () => {
+  const ORIGINAL_ALLOWED = process.env.UFC_ALLOWED_HOSTS;
+  afterEach(() => {
+    if (ORIGINAL_ALLOWED === undefined) delete process.env.UFC_ALLOWED_HOSTS;
+    else process.env.UFC_ALLOWED_HOSTS = ORIGINAL_ALLOWED;
+  });
+
   const req = (headers: Record<string, string>) =>
     new Request("http://localhost:3000/api/refresh", { method: "POST", headers });
 
@@ -190,6 +197,42 @@ describe("requireSameOrigin", () => {
   it("allows requests without Origin (curl, scripts)", () => {
     expect(requireSameOrigin(req({}))).toBeNull();
     expect(requireSameOrigin(req({ "sec-fetch-site": "same-origin" }))).toBeNull();
+  });
+
+  it("allows the default local host names, with or without a port", () => {
+    for (const host of ["localhost", "localhost:3000", "127.0.0.1:3000", "[::1]:3000", "[::1]", "LOCALHOST:3000"]) {
+      expect(requireSameOrigin(req({ host }))).toBeNull();
+    }
+    expect(requireSameOrigin(req({ host: "[::1]:3000", origin: "http://[::1]:3000" }))).toBeNull();
+  });
+
+  it("refuses other Host names (DNS rebinding) even when Origin matches", async () => {
+    const cases: Record<string, string>[] = [
+      { host: "evil.example:3000", origin: "http://evil.example:3000" },
+      { host: "evil.example:3000" },
+      { host: "evil.example", "sec-fetch-site": "same-origin" },
+      { host: "localhost.evil.example:3000" },
+      { host: "192.168.1.20:3000", origin: "http://192.168.1.20:3000" },
+      { host: "" },
+    ];
+    for (const headers of cases) {
+      const res = requireSameOrigin(req(headers));
+      expect(res?.status, JSON.stringify(headers)).toBe(403);
+      expect(await res!.json()).toEqual({ error: "Cross-origin request refused" });
+    }
+  });
+
+  it("allows extra host names from UFC_ALLOWED_HOSTS", () => {
+    process.env.UFC_ALLOWED_HOSTS = " ufc.lan , 192.168.1.20:3000,,[fe80::1]";
+    expect(allowedHostnames()).toEqual(
+      new Set(["localhost", "127.0.0.1", "::1", "ufc.lan", "192.168.1.20", "fe80::1"])
+    );
+    expect(requireSameOrigin(req({ host: "ufc.lan:3000", origin: "http://ufc.lan:3000" }))).toBeNull();
+    expect(requireSameOrigin(req({ host: "192.168.1.20:3000" }))).toBeNull();
+    expect(requireSameOrigin(req({ host: "[fe80::1]:3000" }))).toBeNull();
+    expect(requireSameOrigin(req({ host: "evil.example" }))?.status).toBe(403);
+    // Allowed Host, but the Origin is another site.
+    expect(requireSameOrigin(req({ host: "ufc.lan:3000", origin: "http://evil.example" }))?.status).toBe(403);
   });
 
   it("refuses cross-origin requests with 403", async () => {
