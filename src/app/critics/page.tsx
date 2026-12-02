@@ -187,10 +187,18 @@ export default function CriticsHubPage() {
           body="The predictions API returned an error."
           retry={refetch}
         />
+      ) : events.length === 0 ? (
+        <EmptyState
+          label="NO EVENTS"
+          title="No cards to compare"
+          body="Pull the latest scrape from the Refresh button on the events page to populate."
+        />
       ) : fights.length === 0 ? (
-        <p className="text-center text-ufc-gray-2 py-16 font-mono text-label-sm tracking-[2px]">
-          NO FIGHTS ON THIS CARD.
-        </p>
+        <EmptyState
+          label="NO FIGHTS"
+          title="No fights on this card"
+          body="The bouts for this event haven't been scraped yet."
+        />
       ) : critics.length === 0 ? (
         <EmptyState
           label="NO CRITIC PREDICTIONS YET"

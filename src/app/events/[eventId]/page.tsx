@@ -152,6 +152,14 @@ export default function FightCardPage() {
         </div>
       </div>
 
+      {fights.length === 0 && (
+        <EmptyState
+          label="NO FIGHTS"
+          title="The card hasn't dropped"
+          body="No bouts are listed for this event yet. Check back after the next scrape."
+        />
+      )}
+
       {mainCard.length > 0 && (
         <>
           <SectionRule
