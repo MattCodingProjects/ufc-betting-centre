@@ -21,15 +21,25 @@ import type {
   SocialPost,
 } from "@/lib/types";
 
+interface FightEventSummary {
+  id: number;
+  name: string;
+  date: string;
+  venue: string;
+}
+
+type BoutLabel = "MAIN EVENT" | "CO-MAIN" | "MAIN CARD" | "PRELIM";
+
 interface FightDetailData {
   error?: string;
   fight: Fight;
+  event: FightEventSummary;
+  boutLabel: BoutLabel;
   fighterA: Fighter;
   fighterB: Fighter;
   predictions: Prediction[];
   recommendedBets: RecommendedBetRow[];
   socialPosts: SocialPost[];
-  event?: { name: string };
 }
 
 export default function FightDetailPage() {
@@ -45,7 +55,9 @@ export default function FightDetailPage() {
     setError(false);
     try {
       const res = await fetch(`/api/events/${eventId}/fights/${fightId}`);
-      if (!res.ok && res.status !== 404) throw new Error("fetch failed");
+      if (!res.ok && res.status !== 404 && res.status !== 400) {
+        throw new Error("fetch failed");
+      }
       const json = await res.json();
       setData(json);
     } catch {
@@ -99,17 +111,23 @@ export default function FightDetailPage() {
     socialPosts,
     fight,
     event,
+    boutLabel,
   } = data;
 
-  const aiPrediction = predictions.find((p) => p.source_type === "ai");
+  const aiRows = predictions.filter((p) => p.source_type === "ai");
+  // The AI writes one row per fighter; the winner is the row with the highest
+  // confidence. The API already orders rows with reasoning first, so on a
+  // confidence tie the first row kept is the one that carries the analysis.
+  const aiPrediction = aiRows.reduce<Prediction | undefined>(
+    (best, p) => (best === undefined || p.confidence > best.confidence ? p : best),
+    undefined
+  );
+  const aiReasoning =
+    aiPrediction?.reasoning ?? aiRows.find((p) => p.reasoning)?.reasoning ?? null;
   const criticPicks = predictions.filter((p) => p.source_type === "critic");
 
-  const aiProbA = predictions.find(
-    (p) => p.source_type === "ai" && p.picked_fighter_id === fighterA.id
-  );
-  const aiProbB = predictions.find(
-    (p) => p.source_type === "ai" && p.picked_fighter_id === fighterB.id
-  );
+  const aiProbA = aiRows.find((p) => p.picked_fighter_id === fighterA.id);
+  const aiProbB = aiRows.find((p) => p.picked_fighter_id === fighterB.id);
 
   const aiPickedFighterId = aiPrediction?.picked_fighter_id ?? null;
   const aiPickedName =
@@ -123,20 +141,18 @@ export default function FightDetailPage() {
     (p) => p.picked_fighter_id === fighterA.id
   ).length;
   const criticForB = criticPicks.length - criticForA;
-  const criticConsensusName = criticForA >= criticForB ? fighterA.name : fighterB.name;
+  const criticConsensus =
+    criticForA === criticForB
+      ? "SPLIT"
+      : (criticForA > criticForB ? fighterA.name : fighterB.name).toUpperCase();
   const criticMeta =
     criticPicks.length > 0
-      ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensusName.toUpperCase()}`
+      ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensus}`
       : "NO PICKS YET";
 
   const eventName = event?.name ?? "EVENT";
   const weightClass = fight?.weight_class ?? "";
-  const cardLabel =
-    fight?.card_position === "main"
-      ? fight?.bout_order === 1
-        ? "MAIN EVENT"
-        : "MAIN CARD"
-      : "PRELIM";
+  const cardLabel = boutLabel ?? (fight?.card_position === "main" ? "MAIN CARD" : "PRELIM");
 
   return (
     <div>
@@ -169,7 +185,7 @@ export default function FightDetailPage() {
         }
       />
       <AIPrediction
-        reasoning={aiPrediction?.reasoning ?? null}
+        reasoning={aiReasoning}
         confidence={aiPrediction?.confidence ?? null}
         pickedFighterName={aiPickedName}
         methodOfVictory={aiPrediction?.method_of_victory ?? null}
