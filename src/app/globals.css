@@ -80,7 +80,9 @@
   }
 }
 
+/* With background-size 200%, 100% -> -100% sweeps the highlight across
+   the element once, left to right, per cycle. */
 @keyframes skeleton {
-  0%   { background-position: -200% 0; }
-  100% { background-position:  200% 0; }
+  0%   { background-position:  100% 0; }
+  100% { background-position: -100% 0; }
 }
