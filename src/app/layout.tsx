@@ -38,8 +38,16 @@ export default function RootLayout({
       className={`${anton.variable} ${jetbrainsMono.variable} ${inter.variable}`}
     >
       <body className="font-body bg-ufc-black text-white antialiased">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:text-ufc-black focus:px-4 focus:py-2 focus:font-mono focus:text-label-md"
+        >
+          SKIP TO CONTENT
+        </a>
         <Navbar />
-        <main className="max-w-6xl mx-auto px-4 sm:px-7 py-7">{children}</main>
+        <main id="main" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-7 py-7 focus:outline-none">
+          {children}
+        </main>
       </body>
     </html>
   );
