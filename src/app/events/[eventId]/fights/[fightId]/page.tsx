@@ -6,6 +6,7 @@ import Link from "next/link";
 import FighterHead2Head from "@/components/FighterHead2Head";
 import AIPrediction from "@/components/AIPrediction";
 import RecommendedBet from "@/components/RecommendedBet";
+import ValuePanel from "@/components/ValuePanel";
 import CriticPicks from "@/components/CriticPicks";
 import TaleOfTheTape from "@/components/TaleOfTheTape";
 import SocialFeed from "@/components/SocialFeed";
@@ -20,6 +21,7 @@ import type {
   RecommendedBet as RecommendedBetRow,
   SocialPost,
 } from "@/lib/types";
+import type { OddsResponse } from "@/lib/odds";
 
 interface FightEventSummary {
   id: number;
@@ -66,6 +68,36 @@ export default function FightDetailPage() {
       setLoading(false);
     }
   }, [eventId, fightId]);
+
+  // Odds load separately so adding a price reloads only the value panel.
+  const [odds, setOdds] = useState<OddsResponse | null>(null);
+  const [oddsStatus, setOddsStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [oddsFetchedAt, setOddsFetchedAt] = useState(0);
+
+  const loadOdds = useCallback(async () => {
+    const id = typeof fightId === "string" ? fightId : "";
+    try {
+      const res = await fetch(`/api/odds?fightId=${encodeURIComponent(id)}`);
+      if (!res.ok) throw new Error("odds fetch failed");
+      const json = (await res.json()) as OddsResponse;
+      setOdds(json);
+      setOddsFetchedAt(Date.now());
+      setOddsStatus("ready");
+    } catch {
+      setOddsStatus("error");
+    }
+  }, [fightId]);
+
+  const retryOdds = useCallback(() => {
+    setOddsStatus("loading");
+    loadOdds();
+  }, [loadOdds]);
+
+  useEffect(() => {
+    // Same pattern as load() below: fetch on mount and when the fight changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadOdds();
+  }, [loadOdds]);
 
   useEffect(() => {
     // Data fetch on mount and when the route params change. The synchronous setLoading(true)/setError(...) inside
@@ -150,6 +182,9 @@ export default function FightDetailPage() {
       ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensus}`
       : "NO PICKS YET";
 
+  // A fight with a recorded result takes no new stakes.
+  const settled = fight.winner_id != null || fight.result_method != null;
+
   const eventName = event?.name ?? "EVENT";
   const weightClass = fight?.weight_class ?? "";
   const cardLabel = boutLabel ?? (fight?.card_position === "main" ? "MAIN CARD" : "PRELIM");
@@ -191,12 +226,33 @@ export default function FightDetailPage() {
         methodOfVictory={aiPrediction?.method_of_victory ?? null}
       />
 
+      <ValuePanel
+        fightId={fight.id}
+        sides={[
+          { id: fighterA.id, name: fighterA.name, modelProb: aiProbA?.confidence ?? null },
+          { id: fighterB.id, name: fighterB.name, modelProb: aiProbB?.confidence ?? null },
+        ]}
+        odds={odds}
+        status={oddsStatus}
+        onRetry={retryOdds}
+        onChanged={loadOdds}
+        now={oddsFetchedAt}
+        settled={settled}
+      />
+
       <SectionRule
         title="RECOMMENDED BETS"
         color="gold"
         meta={`${recommendedBets.length} PICKS`}
       />
-      <RecommendedBet bets={recommendedBets} />
+      <RecommendedBet
+        bets={recommendedBets}
+        fightId={fight.id}
+        odds={oddsStatus === "ready" ? odds : null}
+        onOddsChanged={loadOdds}
+        now={oddsFetchedAt}
+        settled={settled}
+      />
 
       <SectionRule title="CRITIC PICKS" color="red" meta={criticMeta} />
       <CriticPicks

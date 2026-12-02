@@ -236,3 +236,52 @@ export interface OddsResponse {
   /** Keyed by selection ('bet:<normalized pick>'). */
   bets: Record<string, OddsLine>;
 }
+
+/* Display helpers. */
+
+/** "$1,000", "$2.27": whole amounts without cents. */
+export function formatMoney(amount: number): string {
+  if (!Number.isFinite(amount)) return "N/A";
+  const whole = Math.abs(amount - Math.round(amount)) < 0.005;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(amount);
+}
+
+/** Signed money: "+$3.80", "-$6.40", "$0". */
+export function formatSignedMoney(amount: number): string {
+  if (!Number.isFinite(amount)) return "N/A";
+  const rounded = Math.round(amount * 100) / 100;
+  if (rounded === 0) return "$0";
+  return (rounded > 0 ? "+" : "-") + formatMoney(Math.abs(rounded));
+}
+
+/**
+ * Label for a Kelly fraction: "1/4", "1/2", "1/8", "FULL", or a percentage.
+ * ASCII on purpose: the mono font has no vulgar fraction glyphs.
+ */
+export function kellyLabel(fraction: number): string {
+  const known: Record<string, string> = { "1": "FULL", "0.5": "1/2", "0.25": "1/4", "0.125": "1/8" };
+  return known[String(fraction)] ?? `${Math.round(fraction * 1000) / 10}%`;
+}
+
+/** Percentage with up to `digits` decimals, trailing zeros dropped: 0.05 is "5%". */
+export function formatPct(fraction: number, digits = 1): string {
+  if (!Number.isFinite(fraction)) return "N/A";
+  return `${Number((fraction * 100).toFixed(digits))}%`;
+}
+
+/** Short age of an ISO timestamp relative to `now` (ms): "JUST NOW", "5M AGO", "2H AGO", "3D AGO". */
+export function formatAge(iso: string, now: number): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const minutes = Math.floor((now - t) / 60000);
+  if (minutes < 1) return "JUST NOW";
+  if (minutes < 60) return `${minutes}M AGO`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}H AGO`;
+  return `${Math.floor(hours / 24)}D AGO`;
+}

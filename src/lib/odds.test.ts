@@ -179,3 +179,25 @@ describe("normalizeSelection", () => {
     }
   );
 });
+
+describe("display helpers", () => {
+  it("formats money, percentages, Kelly labels and ages", async () => {
+    const { formatMoney, formatSignedMoney, formatPct, kellyLabel, formatAge } = await import("./odds");
+    expect(formatMoney(1000)).toBe("$1,000");
+    expect(formatMoney(2.266)).toBe("$2.27");
+    expect(formatSignedMoney(3.8)).toBe("+$3.80");
+    expect(formatSignedMoney(-6.4)).toBe("-$6.40");
+    expect(formatSignedMoney(0.001)).toBe("$0");
+    expect(formatPct(0.05)).toBe("5%");
+    expect(formatPct(0.8163)).toBe("81.6%");
+    expect(kellyLabel(0.25)).toBe("1/4");
+    expect(kellyLabel(1)).toBe("FULL");
+    expect(kellyLabel(0.3)).toBe("30%");
+    const now = Date.parse("2026-12-02T18:00:00Z");
+    expect(formatAge("2026-12-02T17:59:40Z", now)).toBe("JUST NOW");
+    expect(formatAge("2026-12-02T17:15:00Z", now)).toBe("45M AGO");
+    expect(formatAge("2026-12-02T16:00:00Z", now)).toBe("2H AGO");
+    expect(formatAge("2026-11-27T18:00:00Z", now)).toBe("5D AGO");
+    expect(formatAge("garbage", now)).toBe("");
+  });
+});
