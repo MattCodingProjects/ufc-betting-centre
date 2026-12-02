@@ -163,7 +163,7 @@ export function tapeAdvantages(a: FighterStats, b: FighterStats) {
 function StatRow({ row }: { row: Row }) {
   const winner = winnerOf(row);
   return (
-    <div className="stat-row">
+    <div className="stat-row gap-x-2">
       <span className={`stat-a ${winner === "a" ? "winner" : ""}`}>
         {row.displayA}
         {winner === "a" && <span className="sr-only"> (advantage)</span>}
@@ -184,7 +184,7 @@ export default function TaleOfTheTape({ fighterA, fighterB }: Props) {
 
   return (
     <div className="border border-ufc-border bg-ufc-dark px-4 sm:px-6 py-4">
-      <div className="stat-row !border-b-2 !border-ufc-border pb-3 mb-2">
+      <div className="stat-row gap-x-2 !border-b-2 !border-ufc-border pb-3 mb-2">
         <span className="stat-a font-display text-display-sm break-words min-w-0">
           {fighterA.name.toUpperCase()}
         </span>
