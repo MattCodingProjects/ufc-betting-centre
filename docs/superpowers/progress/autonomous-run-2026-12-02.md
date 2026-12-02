@@ -69,6 +69,9 @@ and updates it before ending.
   - 3B fighters (8b33f76..1c27c74): `/api/fighters/search`, src/lib/fighters.ts (accent fold, height/reach parsing), /fighters search/chips/scope/sort synced to URL, /fighters/compare, TaleOfTheTape inches/age/record/win%/advantages, profile COMPARE and result method.
   - vitest 481.
 - 3Z integration agent and batch 3 independent reviewer launched.
+- 3Z DONE (a7a679b..a28e9af): all 21 API handlers wrapped in withErrorHandling, smoke 41 checks, README batch 3 features + API conventions, SETUP Turbopack note. vitest 501.
+- Iteration 4 started: 4B `scraper/doctor.py` (live selector check, dry-run against a DB copy, fixture capture) agent launched.
+- Batch 3 review: 2 important (combined-pick "inverse" priced as complement but graded literally; /api/value double counts moneylines via recommended bets), nits (prototype keys in ?sort=, technical decision graded as distance, void part of combined pick, parlay fold misses non-decomposing letters, conflict model assumes 5 rounds, misplaced doc comment). Fixer launched.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
