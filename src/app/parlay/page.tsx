@@ -101,6 +101,9 @@ export default function ParlayPage() {
   const [loaded, setLoaded] = useState(false);
   const [editingBankroll, setEditingBankroll] = useState(false);
   const [stakeText, setStakeText] = useState(DEFAULT_STAKE);
+  // Set when the stake field is left; cleared once the text is valid again, so
+  // the error does not flash while a valid amount is being typed ("25.").
+  const [stakeChecked, setStakeChecked] = useState(false);
   const [logging, setLogging] = useState(false);
   const formId = useId();
   const fightSelectRef = useRef<HTMLSelectElement>(null);
@@ -274,6 +277,7 @@ export default function ParlayPage() {
   }
 
   const stakeAmount = parseStake(stakeText);
+  const stakeInvalid = stakeChecked && stakeText.trim() !== "" && stakeAmount === null;
   const payout = stakeAmount !== null && combined.decimal !== null ? stakeAmount * combined.decimal : null;
   const ev =
     stakeAmount !== null && combined.decimal !== null && combined.probability !== null
@@ -481,10 +485,26 @@ export default function ParlayPage() {
                 inputMode="decimal"
                 autoComplete="off"
                 value={stakeText}
-                onChange={(e) => setStakeText(e.target.value)}
-                aria-invalid={stakeText.trim() !== "" && stakeAmount === null ? true : undefined}
+                onChange={(e) => {
+                  setStakeText(e.target.value);
+                  if (e.target.value.trim() === "" || parseStake(e.target.value) !== null) setStakeChecked(false);
+                }}
+                onBlur={() => setStakeChecked(true)}
+                aria-invalid={stakeInvalid ? true : undefined}
+                aria-describedby={stakeInvalid ? `${formId}-stake-err` : undefined}
+                data-testid="stake-input"
                 className="w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
               />
+              {stakeInvalid && (
+                <p
+                  id={`${formId}-stake-err`}
+                  role="alert"
+                  className="font-mono text-label-sm text-ufc-red mt-1 break-words"
+                  data-testid="stake-error"
+                >
+                  USE A POSITIVE AMOUNT, E.G. 25.00
+                </p>
+              )}
             </dd>
           </div>
           <Metric label="PAYOUT" sub={payout !== null && stakeAmount !== null ? `PROFIT ${formatSignedMoney(payout - stakeAmount)}` : undefined}>
@@ -863,21 +883,28 @@ function LegPriceInput({
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  // Set when a commit (blur or Enter) finds the text invalid; the error then
+  // shows until the text parses, and never while a first attempt is typed.
+  const [attempted, setAttempted] = useState(false);
   const shown = value != null ? formatOdds(value, format) : "";
   const text = draft ?? shown;
-  const invalid = draft !== null && draft.trim() !== "" && !parseOddsInput(draft);
+  const invalid = attempted && draft !== null && draft.trim() !== "" && !parseOddsInput(draft);
 
   function commit() {
     if (draft === null) return;
     if (draft.trim() === "") {
       onChange(null);
       setDraft(null);
+      setAttempted(false);
       return;
     }
     const parsed = parseOddsInput(draft);
     if (parsed) {
       onChange(parsed.decimal);
       setDraft(null);
+      setAttempted(false);
+    } else {
+      setAttempted(true);
     }
   }
 
@@ -897,7 +924,10 @@ function LegPriceInput({
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") commit();
-          if (e.key === "Escape") setDraft(null);
+          if (e.key === "Escape") {
+            setDraft(null);
+            setAttempted(false);
+          }
         }}
         aria-invalid={invalid ? true : undefined}
         aria-describedby={invalid ? `${id}-err` : undefined}
@@ -905,7 +935,7 @@ function LegPriceInput({
         className="w-[7.5rem] bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-2 py-1.5 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
       />
       {invalid && (
-        <span id={`${id}-err`} className="font-mono text-label-sm text-ufc-red mt-0.5">
+        <span id={`${id}-err`} role="alert" className="font-mono text-label-sm text-ufc-red mt-0.5">
           USE +150, -200 OR 2.50
         </span>
       )}

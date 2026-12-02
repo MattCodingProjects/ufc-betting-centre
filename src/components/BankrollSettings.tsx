@@ -62,7 +62,12 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
     e.preventDefault();
     const { next, errs } = validate();
     setErrors(errs);
-    if (!next) return;
+    if (!next) {
+      // Fields in DOM order; the first invalid one takes focus so its error is read.
+      const first = errs.bankroll ? "bankroll" : "cap";
+      document.getElementById(`${id}-${first}`)?.focus();
+      return;
+    }
     if (onSave(next)) {
       onClose();
     } else {
@@ -106,7 +111,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
             className={INPUT}
           />
           {errors.bankroll && (
-            <p id={`${id}-bankroll-err`} className="font-mono text-label-sm text-ufc-red mt-1">
+            <p id={`${id}-bankroll-err`} role="alert" className="font-mono text-label-sm text-ufc-red mt-1">
               {errors.bankroll}
             </p>
           )}
@@ -146,7 +151,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
             className={INPUT}
           />
           {errors.maxStakePct && (
-            <p id={`${id}-cap-err`} className="font-mono text-label-sm text-ufc-red mt-1">
+            <p id={`${id}-cap-err`} role="alert" className="font-mono text-label-sm text-ufc-red mt-1">
               {errors.maxStakePct}
             </p>
           )}

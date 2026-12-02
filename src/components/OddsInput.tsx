@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { formatOdds, parseOddsInput } from "@/lib/odds";
 
 interface Props {
@@ -22,6 +22,7 @@ interface Props {
  */
 export default function OddsInput({ label, subject, onSubmit, autoFocus = false }: Props) {
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -38,6 +39,8 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
     setServerError(null);
     if (!parsed) {
       if (text.trim() === "") setServerError("ENTER A PRICE");
+      // Submitted from SAVE: put focus back on the field the error is about.
+      inputRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -45,6 +48,7 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
       const message = await onSubmit(parsed.decimal);
       if (message) {
         setServerError(message.toUpperCase());
+        inputRef.current?.focus();
       } else {
         setText("");
         setTouched(false);
@@ -62,6 +66,7 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
       </label>
       <div className="flex min-w-0 gap-2">
         <input
+          ref={inputRef}
           id={`${id}-odds`}
           type="text"
           inputMode="text"
@@ -87,13 +92,17 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
           {busy ? "SAVING" : "SAVE"}
         </button>
       </div>
-      <p
-        id={`${id}-msg`}
-        role={error ? "alert" : undefined}
-        className={`font-mono text-label-sm mt-1 min-h-[14px] ${error ? "text-ufc-red" : "text-ufc-gray-2"}`}
-      >
-        {error ?? hint ?? ""}
-      </p>
+      {/* Keyed so an error mounts a fresh role=alert node, which screen
+          readers announce reliably (a role added to a live node often is not). */}
+      {error ? (
+        <p key="error" id={`${id}-msg`} role="alert" className="font-mono text-label-sm mt-1 min-h-[14px] text-ufc-red">
+          {error}
+        </p>
+      ) : (
+        <p key="hint" id={`${id}-msg`} className="font-mono text-label-sm mt-1 min-h-[14px] text-ufc-gray-2">
+          {hint ?? ""}
+        </p>
+      )}
     </form>
   );
 }

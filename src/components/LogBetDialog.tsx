@@ -122,7 +122,10 @@ export default function LogBetDialog({ legs, defaultStake, modelProbability, onC
     setTouched(true);
     setError(null);
     if (stake === null || parsed.some((p) => p === null)) {
-      const firstBad = stake === null ? stakeRef.current : panelRef.current?.querySelector<HTMLElement>("[aria-invalid=true]");
+      // First invalid field in DOM order (prices, then stake). aria-invalid is
+      // not rendered yet on the first submit, so look the field up by id.
+      const badPrice = parsed.findIndex((p) => p === null);
+      const firstBad = badPrice >= 0 ? document.getElementById(`${id}-price-${badPrice}`) : stakeRef.current;
       firstBad?.focus();
       return;
     }
@@ -236,16 +239,18 @@ export default function LogBetDialog({ legs, defaultStake, modelProbability, onC
                       data-testid="log-bet-price"
                       className={INPUT}
                     />
-                    <p
-                      id={`${inputId}-msg`}
-                      className={`font-mono text-label-sm mt-1 ${bad ? "text-ufc-red" : "text-ufc-gray-2"}`}
-                    >
-                      {bad
-                        ? "USE +150, -200 OR 2.50 (1.01 TO 1001)"
-                        : parsed[i] !== null
+                    {/* Keyed so an error mounts a fresh role=alert node. */}
+                    {bad ? (
+                      <p key="error" id={`${inputId}-msg`} role="alert" className="font-mono text-label-sm mt-1 text-ufc-red">
+                        USE +150, -200 OR 2.50 (1.01 TO 1001)
+                      </p>
+                    ) : (
+                      <p key="hint" id={`${inputId}-msg`} className="font-mono text-label-sm mt-1 text-ufc-gray-2">
+                        {parsed[i] !== null
                           ? `= ${formatOdds(parsed[i] as number, "american")} / ${(parsed[i] as number).toFixed(2)}`
                           : "NO PRICE YET"}
-                    </p>
+                      </p>
+                    )}
                   </li>
                 );
               })}
@@ -282,15 +287,17 @@ export default function LogBetDialog({ legs, defaultStake, modelProbability, onC
                 </div>
               </div>
             </div>
-            <p
-              id={`${id}-stake-msg`}
-              className={`font-mono text-label-sm mt-1 ${stakeError ? "text-ufc-red" : "text-ufc-gray-2"}`}
-            >
-              {stakeError ??
-                (defaultStake && defaultStake > 0
+            {stakeError ? (
+              <p key="error" id={`${id}-stake-msg`} role="alert" className="font-mono text-label-sm mt-1 text-ufc-red">
+                {stakeError}
+              </p>
+            ) : (
+              <p key="hint" id={`${id}-stake-msg`} className="font-mono text-label-sm mt-1 text-ufc-gray-2">
+                {defaultStake && defaultStake > 0
                   ? `SUGGESTED ${formatMoney(defaultStake)} (KELLY, YOUR BANKROLL SETTINGS)`
-                  : "NO SUGGESTED STAKE")}
-            </p>
+                  : "NO SUGGESTED STAKE"}
+              </p>
+            )}
 
             <label htmlFor={`${id}-note`} className="block font-mono text-label-sm text-ufc-gray-2 mt-3 mb-1">
               NOTE (OPTIONAL)
