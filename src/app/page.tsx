@@ -24,34 +24,47 @@ interface EventData {
   recommended_bet_count?: number;
 }
 
-interface RefreshProgress {
-  step: number;
-  total: number;
+interface RefreshStep {
+  key: string;
   name: string;
-  completedSteps: string[];
+}
+
+interface StepResult {
+  status: "success" | "error";
+  errorTail: string | null;
+}
+
+interface RefreshProgress {
+  steps: RefreshStep[];
+  currentKey: string | null;
+  results: Record<string, StepResult>;
   status: "idle" | "running" | "done" | "error";
   message: string | null;
 }
 
-const STEP_NAMES = [
-  "Scraping events",
-  "Scraping fighter stats",
-  "Fetching social posts",
-  "Generating AI analysis",
-];
+const IDLE_PROGRESS: RefreshProgress = {
+  steps: [],
+  currentKey: null,
+  results: {},
+  status: "idle",
+  message: null,
+};
+
+/** Last three lines of a step's error, joined for a one-line display. */
+function errorTailOf(error: unknown): string | null {
+  if (!error) return null;
+  const lines = String(error)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.length ? lines.slice(-3).join(" | ") : null;
+}
 
 export default function EventsPage() {
   const [events, setEvents] = useState<EventData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<RefreshProgress>({
-    step: 0,
-    total: 4,
-    name: "",
-    completedSteps: [],
-    status: "idle",
-    message: null,
-  });
+  const [progress, setProgress] = useState<RefreshProgress>(IDLE_PROGRESS);
 
   // `silent` reloads (after Refresh data) keep the current list on screen
   // instead of swapping it for skeletons, and keep it if the reload fails.
@@ -76,101 +89,105 @@ export default function EventsPage() {
     }
   }
 
+  function resetProgressLater(ms: number) {
+    setTimeout(() => setProgress(IDLE_PROGRESS), ms);
+  }
+
+  function failRefresh(message: string) {
+    setProgress((prev) => ({
+      ...prev,
+      currentKey: null,
+      status: "error",
+      message,
+    }));
+    resetProgressLater(5000);
+  }
+
   async function handleRefresh() {
-    setProgress({
-      step: 0,
-      total: 4,
-      name: "Starting...",
-      completedSteps: [],
-      status: "running",
-      message: null,
-    });
+    setProgress({ ...IDLE_PROGRESS, status: "running" });
 
     try {
       const res = await fetch("/api/refresh", { method: "POST" });
+      if (res.status === 409) {
+        failRefresh("A refresh is already running");
+        return;
+      }
+      if (!res.ok) {
+        failRefresh(`Refresh failed (HTTP ${res.status}).`);
+        return;
+      }
       const reader = res.body?.getReader();
-      if (!reader) return;
+      if (!reader) {
+        failRefresh("Refresh failed. No response stream.");
+        return;
+      }
 
       const decoder = new TextDecoder();
       let buffer = "";
+      let finished = false;
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n\n");
-        buffer = lines.pop() || "";
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() || "";
 
-        for (const line of lines) {
-          const dataLine = line.replace(/^data: /, "");
+        for (const chunk of chunks) {
+          const dataLine = chunk.replace(/^data: /, "");
           if (!dataLine) continue;
 
+          let data;
           try {
-            const data = JSON.parse(dataLine);
-
-            if (data.type === "progress") {
-              setProgress((prev) => ({
-                ...prev,
-                step: data.step,
-                name: data.name,
-              }));
-            } else if (data.type === "step_complete") {
-              const errorTail = data.error
-                ? ` — ${String(data.error).split("\n").slice(-3).join(" | ")}`
-                : "";
-              setProgress((prev) => ({
-                ...prev,
-                completedSteps: [
-                  ...prev.completedSteps,
-                  `${data.name}: ${data.status === "success" ? "done" : "failed"}${errorTail}`,
-                ],
-              }));
-            } else if (data.type === "done") {
-              const msg =
-                data.status === "complete"
-                  ? "All data updated successfully!"
-                  : `Partial update. Some steps failed.`;
-              setProgress((prev) => ({
-                ...prev,
-                step: prev.total,
-                name: "",
-                status: "done",
-                message: msg,
-              }));
-              await loadEvents({ silent: events.length > 0 });
-              setTimeout(
-                () =>
-                  setProgress((prev) => ({
-                    ...prev,
-                    status: "idle",
-                    message: null,
-                    completedSteps: [],
-                  })),
-                4000
-              );
-            }
+            data = JSON.parse(dataLine);
           } catch {
-            // skip malformed lines
+            continue; // skip malformed lines
+          }
+
+          if (data.type === "plan" && Array.isArray(data.steps)) {
+            const steps: RefreshStep[] = data.steps.map(
+              (s: { key: unknown; name: unknown }) => ({
+                key: String(s.key),
+                name: String(s.name),
+              })
+            );
+            setProgress((prev) => ({ ...prev, steps }));
+          } else if (data.type === "progress") {
+            setProgress((prev) => ({ ...prev, currentKey: String(data.key) }));
+          } else if (data.type === "step_complete") {
+            const result: StepResult = {
+              status: data.status === "success" ? "success" : "error",
+              errorTail:
+                data.status === "success" ? null : errorTailOf(data.error),
+            };
+            setProgress((prev) => ({
+              ...prev,
+              results: { ...prev.results, [String(data.key)]: result },
+            }));
+          } else if (data.type === "done") {
+            finished = true;
+            const msg =
+              data.status === "complete"
+                ? "All data updated successfully!"
+                : "Partial update. Some steps failed.";
+            setProgress((prev) => ({
+              ...prev,
+              currentKey: null,
+              status: "done",
+              message: msg,
+            }));
+            await loadEvents({ silent: events.length > 0 });
+            resetProgressLater(4000);
           }
         }
       }
+
+      if (!finished) {
+        failRefresh("Refresh stopped before it finished. Check the server log.");
+      }
     } catch {
-      setProgress((prev) => ({
-        ...prev,
-        status: "error",
-        message: "Refresh failed. Check console for errors.",
-      }));
-      setTimeout(
-        () =>
-          setProgress((prev) => ({
-            ...prev,
-            status: "idle",
-            message: null,
-            completedSteps: [],
-          })),
-        5000
-      );
+      failRefresh("Refresh failed. Check console for errors.");
     }
   }
 
@@ -182,11 +199,16 @@ export default function EventsPage() {
   }, []);
 
   const isRunning = progress.status === "running";
-  const progressPercent = isRunning
-    ? (progress.completedSteps.length / progress.total) * 100
-    : progress.status === "done"
+  const totalSteps = progress.steps.length;
+  const completedCount = progress.steps.filter(
+    (st) => progress.results[st.key]
+  ).length;
+  const progressPercent =
+    progress.status === "done"
       ? 100
-      : 0;
+      : totalSteps > 0
+        ? (completedCount / totalSteps) * 100
+        : 0;
 
   const [nextEvent, ...restEvents] = events;
 
@@ -228,21 +250,25 @@ export default function EventsPage() {
               style={{ width: `${progressPercent}%` }}
             />
           </div>
+          {totalSteps > 0 && (
+            <div className="font-mono text-label-sm text-ufc-gray-2 mb-2">
+              {completedCount} / {totalSteps} STEPS
+            </div>
+          )}
           <div className="space-y-1">
-            {STEP_NAMES.map((name, i) => {
-              const stepEntry = progress.completedSteps.find((s) =>
-                s.startsWith(name)
-              );
-              const completed = !!stepEntry;
-              const failed = !!stepEntry && stepEntry.includes("failed");
-              const errorTail =
-                failed && stepEntry?.includes(" — ")
-                  ? stepEntry.slice(stepEntry.indexOf(" — ") + 3)
-                  : null;
+            {progress.steps.map((st) => {
+              const result = progress.results[st.key];
+              const completed = !!result;
+              const failed = result?.status === "error";
+              const errorTail = failed ? result.errorTail : null;
               const isCurrent =
-                isRunning && progress.step === i + 1 && !completed;
+                isRunning && progress.currentKey === st.key && !completed;
               return (
-                <div key={name} className="font-mono text-label-sm">
+                <div
+                  key={st.key}
+                  data-refresh-step={st.key}
+                  className="font-mono text-label-sm"
+                >
                   <div className="flex items-center gap-2">
                     {completed ? (
                       <span
@@ -266,7 +292,7 @@ export default function EventsPage() {
                             : "text-ufc-gray-2"
                       }
                     >
-                      {name.toUpperCase()}
+                      {st.name.toUpperCase()}
                     </span>
                   </div>
                   {errorTail && (
