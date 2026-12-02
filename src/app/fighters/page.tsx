@@ -159,9 +159,9 @@ function GroupedFighters({ events }: { events: EventGroup[] }) {
             <div className="section-rule">
               <div className="section-rule-line" />
               <div className="text-center px-2">
-                <div className="font-display text-display-md text-white uppercase leading-none">
+                <h2 className="font-display text-display-md text-white uppercase leading-none">
                   {ev.name}
-                </div>
+                </h2>
                 <div className="font-mono text-label-sm uppercase text-ufc-gray-2 mt-1">
                   {formatDate(ev.date)}
                   {ev.venue ? ` · ${ev.venue}` : ""}

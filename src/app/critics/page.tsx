@@ -409,9 +409,9 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
             <div className="section-rule">
               <div className="section-rule-line-gold" />
               <div className="text-center px-2">
-                <div className="font-display text-display-sm text-white tracking-wide uppercase leading-none">
+                <h2 className="font-display text-display-sm text-white tracking-wide uppercase leading-none">
                   {selectedEvent.name}
-                </div>
+                </h2>
                 <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] mt-1">
                   {showResults ? "RESULTS · " : ""}
                   {critics.length} CRITIC{critics.length === 1 ? "" : "S"} ·{" "}
@@ -487,23 +487,23 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                   className="border border-ufc-border bg-ufc-dark"
                 >
                   {/* Matchup header */}
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 border-b border-ufc-border-soft">
-                    <div
+                  <h3 className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 border-b border-ufc-border-soft">
+                    <span
                       className={`text-right font-display text-display-sm tracking-wide uppercase ${nameClass("A")}`}
                     >
                       {fight.fighter_a_name}
                       {winnerSide === "A" && <span className="sr-only"> (winner)</span>}
-                    </div>
-                    <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
-                      VS
-                    </div>
-                    <div
+                    </span>
+                    <span className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
+                      {" "}VS{" "}
+                    </span>
+                    <span
                       className={`text-left font-display text-display-sm tracking-wide uppercase ${nameClass("B")}`}
                     >
                       {fight.fighter_b_name}
                       {winnerSide === "B" && <span className="sr-only"> (winner)</span>}
-                    </div>
-                  </div>
+                    </span>
+                  </h3>
 
                   {(winnerSide || result) && (
                     <div className="px-4 py-2 border-b border-ufc-border-soft font-mono text-label-sm tracking-[2px] text-center">

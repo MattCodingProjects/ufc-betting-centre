@@ -200,6 +200,10 @@ export default function FightDetailPage() {
   return (
     <div>
       <PageTitle title={`${fighterA.name} vs ${fighterB.name}`} />
+      {/* The head-to-head below is the visual heading; this names it for the outline. */}
+      <h1 className="sr-only">
+        {fighterA.name} vs {fighterB.name}
+      </h1>
       <div className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link
           href={`/events/${eventId}`}
