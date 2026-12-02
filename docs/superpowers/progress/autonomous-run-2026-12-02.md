@@ -58,6 +58,10 @@ and updates it before ending.
   - Web: refresh POST had no same-origin check (CSRF could trigger scrapers and spend API credit); '' (TBA) dates classed as past; stale refresh reset timer; fighter route local-time cutoff; unterminated block comment silently drops migration statements; DNS rebinding bypasses same-origin check; /api/status polled twice. Maths (odds, de-vig, EV, Kelly, Wilson, Brier, calibration) verified correct.
   - Scraper: pruning deleted user manual odds; backup filename race in both migration runners (also caused a flaky test); seed test time columns; No Contest kept old winner; match_fighter regressions on Jr./O'Malley; refresh fallback run row when recorded=false.
   - Two fixer agents launched (web incl. migrate.ts/migrate.py/refresh route; scraper events/critics/seed test).
+  - All review findings fixed (56bbad5..e47225d): same-origin + Host allowlist (UFC_ALLOWED_HOSTS) on writes, shared UTC date fragments in src/lib/eventDates.ts (TBA cards upcoming), atomic backup name claim, unterminated comment rejected, one shared /api/status poller, manual odds never pruned, NC/Draw clears winner, Jr./O'Malley matching.
+- Iteration 2 exit: pytest 330 (x2, no flake), vitest 227, tsc clean, lint 0 errors, build OK, smoke 35/35. Reseeded, dev server restarted.
+  - Open: Python `NEXT_EVENT_SQL` (common.py) and critics 45-day window skip TBA ('') cards; probably fine (no date means nothing to analyse yet), revisit if needed.
+- Batch 3 launched: 3A parlay, 3B fighter search/compare, 3C value everywhere, 3E API hardening.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
