@@ -122,6 +122,28 @@ def test_connection_errors_and_timeouts_are_retried():
     assert len(clock.sleeps) == 2
 
 
+def test_truncated_and_undecodable_bodies_are_retried():
+    # A connection dropped mid-body (ChunkedEncodingError) or a garbled gzip
+    # body (ContentDecodingError) is transient: retry instead of giving up.
+    session = FakeSession(
+        requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead"),
+        requests.exceptions.ContentDecodingError("Received response with content-encoding: gzip"),
+        FakeResponse(200, "ok"),
+    )
+    client, clock = make_client(session)
+    assert client.get_text("https://x.test/a") == "ok"
+    assert len(session.calls) == 3 and len(clock.sleeps) == 2
+
+
+def test_truncated_body_exhausted_counts_for_the_breaker():
+    session = FakeSession(*[requests.exceptions.ChunkedEncodingError("broken")] * 2)
+    client, _ = make_client(session, max_retries=1)
+    with pytest.raises(FetchError) as exc:
+        client.get("https://x.test/a")
+    assert exc.value.status_code is None
+    assert client._host_failures["x.test"] == 1
+
+
 def test_connection_error_exhausted_raises_fetch_error_without_status():
     session = FakeSession(requests.ConnectionError("down"), requests.ConnectionError("down"))
     client, _ = make_client(session, max_retries=1)

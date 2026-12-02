@@ -3,8 +3,9 @@
 One requests.Session per scraper process with:
   * a realistic browser User-Agent (overridable per client),
   * a (connect, read) timeout on every request,
-  * retry with exponential backoff on 429, 5xx, timeouts and connection
-    errors, honouring a Retry-After header when the server sends one,
+  * retry with exponential backoff on 429, 5xx, timeouts, connection errors
+    and truncated or undecodable bodies, honouring a Retry-After header when
+    the server sends one,
   * a politeness delay: at least `delay` seconds between two requests,
   * a per-host circuit breaker: after `breaker_threshold` requests in a row
     to one host have failed for good (network errors or 429/5xx after all
@@ -38,6 +39,16 @@ BROWSER_HEADERS = {
 }
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+# Transport failures worth retrying: no answer, a slow answer, a connection
+# dropped part way through the body (ChunkedEncodingError) or a garbled
+# compressed body (ContentDecodingError, usually a truncated gzip stream).
+RETRY_EXCEPTIONS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+    requests.exceptions.ContentDecodingError,
+)
 
 
 class FetchError(Exception):
@@ -149,7 +160,7 @@ class HttpClient:
                 resp = self.session.get(
                     url, params=params, headers=headers, timeout=timeout or self.timeout
                 )
-            except (requests.ConnectionError, requests.Timeout) as e:
+            except RETRY_EXCEPTIONS as e:
                 last_error = FetchError(url, f"{type(e).__name__}: {e}")
                 if attempt + 1 < attempts:
                     wait = self._backoff(attempt)
