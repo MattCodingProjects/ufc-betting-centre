@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
+import { describe, expect, it, vi } from "vitest";
+import { normalizeSelection } from "@/lib/odds";
 import { openRawDb, setupSeededDb } from "../helpers/db";
 import { callRoute } from "../helpers/route";
 
@@ -68,6 +70,113 @@ describe("GET /api/parlay/options", () => {
     for (const m of ml) {
       expect(m.category).toBe("MONEYLINE");
       expect(m.source).toBe("AI win probability");
+    }
+  });
+});
+
+describe("GET /api/parlay/options prices", () => {
+  interface PricedMarket extends Market {
+    selection: string;
+    fighterId: number | null;
+    price: { decimal: number; source: string; book: string | null; capturedAt: string } | null;
+  }
+  interface PricedFight {
+    fightId: number;
+    fighterAId: number;
+    fighterBId: number;
+    markets: PricedMarket[];
+  }
+
+  it("keys every market by its odds selection", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const res = await callRoute<PricedFight[]>(GET, "/api/parlay/options");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    for (const f of res.body) {
+      for (const m of f.markets) {
+        const ml = m.id.match(/^ml-(\d+)$/);
+        if (ml) {
+          expect(m.selection).toBe(`ml:${ml[1]}`);
+          expect(m.fighterId).toBe(Number(ml[1]));
+        } else {
+          expect(m.selection).toBe(normalizeSelection(m.label));
+        }
+      }
+    }
+  });
+
+  it("attaches the latest price per selection (captured_at, then id)", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const raw = openRawDb(dbFile());
+    let expected: { fight_id: number; selection: string; odds_decimal: number }[];
+    try {
+      expected = raw
+        .prepare(
+          `SELECT o.fight_id, o.selection, o.odds_decimal FROM odds_snapshots o
+           WHERE NOT EXISTS (
+             SELECT 1 FROM odds_snapshots n
+             WHERE n.fight_id = o.fight_id AND n.selection = o.selection
+               AND (n.captured_at > o.captured_at OR (n.captured_at = o.captured_at AND n.id > o.id))
+           )`
+        )
+        .all() as typeof expected;
+    } finally {
+      raw.close();
+    }
+    const latest = new Map(expected.map((r) => [`${r.fight_id}|${r.selection}`, r.odds_decimal]));
+
+    const res = await callRoute<PricedFight[]>(GET, "/api/parlay/options");
+    let priced = 0;
+    for (const f of res.body) {
+      for (const m of f.markets) {
+        const want = latest.get(`${f.fightId}|${m.selection}`);
+        if (want === undefined) {
+          expect(m.price).toBeNull();
+        } else {
+          priced++;
+          expect(m.price?.decimal).toBe(want);
+          expect(m.price?.capturedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+        }
+      }
+    }
+    expect(priced).toBeGreaterThan(0);
+  });
+
+  it("prefers the newest snapshot, breaking captured_at ties by id", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const db = new Database(dbFile());
+    try {
+      const ins = db.prepare(
+        `INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, odds_decimal, source, captured_at)
+         VALUES (1, 'moneyline', 'ml:29', 29, 'Isidor Halvorsen', ?, 'manual', '2099-01-01 00:00:00')`
+      );
+      ins.run(1.11);
+      ins.run(1.22);
+    } finally {
+      db.close();
+    }
+    const res = await callRoute<PricedFight[]>(GET, "/api/parlay/options");
+    const m = res.body.find((f) => f.fightId === 1)!.markets.find((x) => x.id === "ml-29")!;
+    expect(m.price).toMatchObject({ decimal: 1.22, source: "manual", capturedAt: "2099-01-01T00:00:00Z" });
+  });
+});
+
+describe("GET /api/parlay/options errors", () => {
+  it("answers an unexpected failure with a no-store 500", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const db = new Database(dbFile());
+    try {
+      db.exec("DROP TABLE odds_snapshots");
+    } finally {
+      db.close();
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await callRoute<{ error: string }>(GET, "/api/parlay/options");
+      expect(res.status).toBe(500);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.body).toEqual({ error: "Internal error" });
+    } finally {
+      spy.mockRestore();
     }
   });
 });

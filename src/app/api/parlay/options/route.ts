@@ -1,6 +1,16 @@
-import { NextResponse } from "next/server";
+import { jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { EVENT_IS_CURRENT, currentEventsOrderSql, eventIsCurrentSql } from "@/lib/eventDates";
+import type { OddsSource } from "@/lib/odds";
+import {
+  inversePick,
+  parsePick,
+  selectionKey,
+  type FightSides,
+  type ParlayFight,
+  type ParlayMarket,
+  type ParlayPrice,
+} from "@/lib/parlay";
 
 interface FightRow {
   fight_id: number;
@@ -27,46 +37,29 @@ interface RecBetRow {
   reasoning: string;
 }
 
-function inversePick(pick: string): string | null {
-  const lower = pick.toLowerCase();
-
-  // "Fight does not go the distance" / "doesn't go the distance" → "Fight goes the distance"
-  if (/(does not|doesn'?t|won'?t|will not) (go|reach) the distance/i.test(pick)) {
-    return "Fight goes the distance";
-  }
-  // "Fight goes the distance" / "Goes to decision" → inverse
-  if (/(goes? (to|the) (distance|decision)|fight goes the distance)/i.test(pick)) {
-    return "Fight does NOT go the distance";
-  }
-
-  // "Over N.5 rounds" → "Under N.5 rounds" and vice versa
-  const overMatch = pick.match(/^over\s+([\d.]+)(\s+rounds?)?$/i);
-  if (overMatch) {
-    return `Under ${overMatch[1]}${overMatch[2] ?? ""}`;
-  }
-  const underMatch = pick.match(/^under\s+([\d.]+)(\s+rounds?)?$/i);
-  if (underMatch) {
-    return `Over ${underMatch[1]}${underMatch[2] ?? ""}`;
-  }
-
-  // Inline "Over N.5" / "Under N.5" embedded in longer text
-  const overInline = pick.match(/\bover\s+([\d.]+)\b/i);
-  if (overInline && !pick.match(/under/i)) {
-    return pick.replace(/\bover\s+([\d.]+)\b/i, `Under ${overInline[1]}`);
-  }
-  const underInline = pick.match(/\bunder\s+([\d.]+)\b/i);
-  if (underInline && !pick.match(/over/i)) {
-    return pick.replace(/\bunder\s+([\d.]+)\b/i, `Over ${underInline[1]}`);
-  }
-
-  // Generic Yes/No
-  if (/^yes$/i.test(lower.trim())) return "No";
-  if (/^no$/i.test(lower.trim())) return "Yes";
-
-  return null;
+interface PriceRow {
+  fight_id: number;
+  selection: string;
+  odds_decimal: number;
+  source: OddsSource;
+  book: string | null;
+  captured_at: string;
 }
 
-export async function GET() {
+function toIso(sqliteUtc: string): string {
+  return sqliteUtc.includes("T") ? sqliteUtc : sqliteUtc.replace(" ", "T") + "Z";
+}
+
+/**
+ * GET /api/parlay/options
+ *
+ * Fights of current events with the markets a parlay leg can be built
+ * from: both moneyline sides (when the AI has a win probability), Claude's
+ * recommended bets and the inverse of invertible ones. Each market carries
+ * its odds selection key and the latest recorded price for it (latest by
+ * captured_at, then id). Fights without markets are left out.
+ */
+async function getParlayOptions() {
   const db = getDb();
 
   const fights = db
@@ -104,24 +97,63 @@ export async function GET() {
     )
     .all() as RecBetRow[];
 
+  const prices = db
+    .prepare(
+      `SELECT fight_id, selection, odds_decimal, source, book, captured_at
+       FROM (
+         SELECT o.*, ROW_NUMBER() OVER (
+           PARTITION BY o.fight_id, o.selection ORDER BY o.captured_at DESC, o.id DESC
+         ) AS rn
+         FROM odds_snapshots o
+         WHERE o.fight_id IN (
+           SELECT id FROM fights WHERE event_id IN (
+             SELECT id FROM events WHERE ${eventIsCurrentSql("date")}
+           )
+         )
+       )
+       WHERE rn = 1`
+    )
+    .all() as PriceRow[];
+
+  const priceByKey = new Map<string, ParlayPrice>();
+  for (const p of prices) {
+    priceByKey.set(`${p.fight_id}|${p.selection}`, {
+      decimal: p.odds_decimal,
+      source: p.source,
+      book: p.book,
+      capturedAt: toIso(p.captured_at),
+    });
+  }
+
   const recBetsByFight = new Map<number, RecBetRow[]>();
   for (const bet of recBets) {
     if (!recBetsByFight.has(bet.fight_id)) recBetsByFight.set(bet.fight_id, []);
     recBetsByFight.get(bet.fight_id)!.push(bet);
   }
 
-  const result = fights.map((f) => {
-    const markets: {
-      id: string;
-      category: string;
-      label: string;
-      confidence: number;
-      source: string;
-    }[] = [];
+  const result = fights.map((f): ParlayFight => {
+    const sides: FightSides = {
+      fighterAId: f.fighter_a_id,
+      fighterAName: f.fighter_a_name,
+      fighterBId: f.fighter_b_id,
+      fighterBName: f.fighter_b_name,
+    };
+    const markets: ParlayMarket[] = [];
+
+    function push(m: Omit<ParlayMarket, "selection" | "fighterId" | "price">) {
+      const selection = selectionKey({ marketId: m.id, label: m.label });
+      const pick = parsePick({ marketId: m.id, label: m.label }, sides);
+      markets.push({
+        ...m,
+        selection,
+        fighterId: pick && (pick.kind === "moneyline" || pick.kind === "method") ? pick.fighterId : null,
+        price: priceByKey.get(`${f.fight_id}|${selection}`) ?? null,
+      });
+    }
 
     // Moneyline (one per fighter, only if AI prediction exists)
     if (f.fighter_a_prob !== null) {
-      markets.push({
+      push({
         id: `ml-${f.fighter_a_id}`,
         category: "MONEYLINE",
         label: `${f.fighter_a_name} to win`,
@@ -130,7 +162,7 @@ export async function GET() {
       });
     }
     if (f.fighter_b_prob !== null) {
-      markets.push({
+      push({
         id: `ml-${f.fighter_b_id}`,
         category: "MONEYLINE",
         label: `${f.fighter_b_name} to win`,
@@ -139,10 +171,10 @@ export async function GET() {
       });
     }
 
-    // Recommended bets (method, rounds, parlay)
+    // Recommended bets (moneyline, method, rounds, parlay)
     const bets = recBetsByFight.get(f.fight_id) ?? [];
     for (const bet of bets) {
-      markets.push({
+      push({
         id: `rec-${bet.id}`,
         category: bet.bet_type.toUpperCase(),
         label: bet.pick,
@@ -152,7 +184,7 @@ export async function GET() {
 
       const inverse = inversePick(bet.pick);
       if (inverse) {
-        markets.push({
+        push({
           id: `rec-${bet.id}-inv`,
           category: bet.bet_type.toUpperCase(),
           label: inverse,
@@ -167,7 +199,9 @@ export async function GET() {
       eventId: f.event_id,
       eventName: f.event_name,
       eventDate: f.event_date,
+      fighterAId: f.fighter_a_id,
       fighterAName: f.fighter_a_name,
+      fighterBId: f.fighter_b_id,
       fighterBName: f.fighter_b_name,
       weightClass: f.weight_class,
       cardPosition: f.card_position,
@@ -179,5 +213,7 @@ export async function GET() {
   // Drop fights with no markets (no predictions yet)
   const filtered = result.filter((r) => r.markets.length > 0);
 
-  return NextResponse.json(filtered);
+  return jsonOk(filtered);
 }
+
+export const GET = withErrorHandling("GET /api/parlay/options", getParlayOptions);

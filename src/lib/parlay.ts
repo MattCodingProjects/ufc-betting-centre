@@ -24,7 +24,7 @@
  *   MANUAL: the user marks it WON or LOST.
  */
 
-import { normalizeSelection, parseOddsInput } from "./odds";
+import { normalizeSelection, parseOddsInput, type OddsSource } from "./odds";
 
 /* ---------- picks ---------- */
 
@@ -198,6 +198,47 @@ export function selectionKey(ref: PickRef): string {
   const ml = ref.marketId?.match(/^ml-(\d+)$/);
   if (ml) return `ml:${ml[1]}`;
   return normalizeSelection(ref.label);
+}
+
+/* ---------- options API shapes ---------- */
+
+/** Latest price of a market, from odds_snapshots. */
+export interface ParlayPrice {
+  /** Decimal odds. */
+  decimal: number;
+  source: OddsSource;
+  book: string | null;
+  /** ISO 8601 UTC. */
+  capturedAt: string;
+}
+
+export interface ParlayMarket {
+  /** `ml-<fighterId>`, `rec-<betId>` or `rec-<betId>-inv`. */
+  id: string;
+  category: string;
+  label: string;
+  /** Model probability: AI win probability, or Claude's confidence (1 minus it for an inverse). */
+  confidence: number;
+  source: string;
+  /** Odds selection key: `ml:<fighterId>` or `bet:<normalized label>`. */
+  selection: string;
+  /** Fighter the pick backs, when it backs one to win (moneyline or method). */
+  fighterId: number | null;
+  /** Latest price for the selection, or null when none was recorded. */
+  price: ParlayPrice | null;
+}
+
+/** One fight in GET /api/parlay/options. */
+export interface ParlayFight extends FightSides {
+  fightId: number;
+  eventId: number;
+  eventName: string;
+  /** YYYY-MM-DD. */
+  eventDate: string;
+  weightClass: string;
+  cardPosition: string;
+  boutOrder: number;
+  markets: ParlayMarket[];
 }
 
 /* ---------- outcomes ---------- */
