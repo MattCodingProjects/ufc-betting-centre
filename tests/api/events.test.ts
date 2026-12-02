@@ -73,7 +73,7 @@ describe("GET /api/events/[eventId]", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(Object.keys(res.body).sort()).toEqual(["event", "fights"]);
+    expect(Object.keys(res.body).sort()).toEqual(["aiCorrect", "aiTotal", "event", "fights", "isPast"]);
     expect(res.body.event.id).toBe(1);
     expect(res.body.fights).toHaveLength(12);
     expect(res.body.fights[0].id).toBe(1);
