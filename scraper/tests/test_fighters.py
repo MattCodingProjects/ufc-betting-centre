@@ -96,3 +96,57 @@ def test_all_failures_exit_nonzero(db):
     boom = FetchError("u", "HTTP 500", 500)
     client = FakeClient({sf.athlete_url("A A"): boom, sf.athlete_url("B B"): boom})
     assert sf.scrape_fighter_stats(db=db, client=client).finish(sf.log) == 1
+
+
+def _checked(db, name, days_ago, **cols):
+    """Mark a fighter as checked `days_ago` days ago, optionally with stats."""
+    sets = "".join(f"{k} = ?, " for k in cols)
+    db.execute(
+        f"""UPDATE fighters SET {sets}
+               created_at = datetime('now', '-60 days'),
+               updated_at = datetime('now', ?)
+           WHERE name = ?""",
+        [*cols.values(), f"-{days_ago} days", name],
+    )
+
+
+def test_checked_fighters_without_stats_are_rechecked_after_a_while(db, fixture_text, monkeypatch):
+    """A fighter checked under an old slug (e.g. 'jan-bachowicz' before the
+    diacritics fix) got a 404, was marked checked with no stats and was never
+    fetched again. Checked-but-empty fighters become due again after
+    FIGHTER_RECHECK_DAYS; fighters with stats, or checked recently, do not."""
+    import config
+
+    monkeypatch.setattr(config, "FIGHTER_RECHECK_DAYS", 7)
+    eid = add_event(db, "UFC 999", days=5)
+    add_fight(db, eid, "Jan Błachowicz", "Stats Holder", 2)
+    add_fight(db, eid, "Recently Checked", "Record Only", 1)
+    _checked(db, "Jan Błachowicz", days_ago=30)
+    _checked(db, "Stats Holder", days_ago=30, reach='76"', record_wins=10)
+    _checked(db, "Recently Checked", days_ago=1)
+    _checked(db, "Record Only", days_ago=30, record_wins=3, record_losses=1)
+
+    assert [r["name"] for r in sf.fighters_to_update(db)] == ["Jan Błachowicz"]
+
+    client = FakeClient({
+        "https://www.ufc.com/athlete/jan-blachowicz": fixture_text("ufc_athlete.html"),
+    })
+    stats = sf.scrape_fighter_stats(db=db, client=client)
+    assert stats.updated == 1
+    row = db.execute("SELECT * FROM fighters WHERE name = 'Jan Błachowicz'").fetchone()
+    assert row["record_wins"] == 15
+    # Idempotent: nothing is due on the next run.
+    assert sf.fighters_to_update(db) == []
+
+
+def test_recheck_of_a_fighter_still_missing_waits_again(db, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "FIGHTER_RECHECK_DAYS", 7)
+    eid = add_event(db, "UFC 999", days=5)
+    add_fight(db, eid, "Ghost Fighter", "Other Ghost", 1)
+    _checked(db, "Ghost Fighter", days_ago=30)
+    _checked(db, "Other Ghost", days_ago=30)
+    stats = sf.scrape_fighter_stats(db=db, client=FakeClient({}))  # both 404
+    assert stats.skipped == 2
+    assert sf.fighters_to_update(db) == []  # marked checked again, waits 7 days

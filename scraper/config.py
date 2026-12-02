@@ -28,6 +28,14 @@ HTTP_MAX_RETRIES = int(os.environ.get("HTTP_MAX_RETRIES", "3"))
 SCRAPER_RUN_DEADLINE = float(os.environ.get("SCRAPER_RUN_DEADLINE", "540"))
 AI_RUN_DEADLINE = float(os.environ.get("AI_RUN_DEADLINE", "540"))
 
+# scrape_fighters.py re-checks a fighter that was checked but has no stats at
+# all (a 404 or an empty page) once this many days have passed since the last
+# check. This heals fighters marked checked under a wrong slug (e.g. the old
+# 'jan-bachowicz' for Jan Blachowicz before the diacritics fix) and debutants
+# whose UFC.com page appears later. 0 re-checks them on every run (useful once
+# for an immediate one-off pass).
+FIGHTER_RECHECK_DAYS = int(os.environ.get("FIGHTER_RECHECK_DAYS", "7"))
+
 # Reference list of critics. Not read by any scraper today: critic picks come
 # from BetMMA handicappers and MMA Junkie staff (see scrape_critics.py). The
 # previous x_handle values were unverified placeholders and were removed; add

@@ -1,9 +1,11 @@
 """Fill in fighter stats (record, physicals, striking/grappling rates, photo)
 from UFC.com athlete pages for the fighters of the next upcoming event.
 
-Only fighters that were never updated (updated_at = created_at) are fetched.
-A 404 or a page with no usable data marks the fighter as updated so it is not
-retried on every run; network failures leave it for the next run.
+Fetched: fighters never checked (updated_at = created_at), and fighters
+checked but still without any stats (see NO_STATS_SQL) whose last check is
+older than config.FIGHTER_RECHECK_DAYS. A 404 or a page with no usable data
+marks the fighter as checked so it is not retried on every run; network
+failures leave it for the next run.
 """
 
 import logging
@@ -26,6 +28,14 @@ FIGHTER_COLUMNS = frozenset(
         "submission_avg", "takedown_defense", "striking_accuracy",
         "takedown_accuracy", "photo_url",
     }
+)
+
+
+# "Has no stats": every column parse_fighter_page can fill is still at its
+# schema default (record 0-0-0, everything else NULL).
+NO_STATS_SQL = " AND ".join(
+    f"fi.{c} = 0" if c.startswith("record_") else f"fi.{c} IS NULL"
+    for c in sorted(FIGHTER_COLUMNS)
 )
 
 
@@ -154,13 +164,18 @@ def parse_fighter_page(html):
 # ---------------------------------------------------------------------------
 
 
-def fighters_to_update(db):
+def fighters_to_update(db, recheck_days=None):
+    """Fighters of the next event that are due: never checked, or checked
+    with no stats at all more than `recheck_days` days ago."""
+    days = config.FIGHTER_RECHECK_DAYS if recheck_days is None else recheck_days
     return db.execute(
         f"""SELECT DISTINCT fi.id, fi.name FROM fighters fi
             JOIN fights f ON fi.id = f.fighter_a_id OR fi.id = f.fighter_b_id
             WHERE f.event_id = ({NEXT_EVENT_SQL})
-              AND fi.updated_at = fi.created_at
-            ORDER BY fi.id"""
+              AND (fi.updated_at = fi.created_at
+                   OR ({NO_STATS_SQL} AND fi.updated_at <= datetime('now', ?)))
+            ORDER BY fi.id""",
+        (f"-{max(int(days), 0)} days",),
     ).fetchall()
 
 
