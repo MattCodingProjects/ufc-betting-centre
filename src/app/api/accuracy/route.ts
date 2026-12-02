@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { enumParam, jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { EVENT_START_OFFSET } from "@/lib/eventDates";
 import {
   AI_PICK_CTE,
   type AccuracyDetail,
@@ -42,10 +43,8 @@ interface Pick extends ScoredPick {
   row: PickRow;
 }
 
-// Odds snapshots count toward the closing line only if captured before this
-// time on the event date (UTC). Events store a date only; 22:00 UTC is about
-// when early prelims start for a US evening card.
-const EVENT_START_OFFSET = "+22 hours";
+// Odds snapshots count toward the closing line only if captured before the
+// event start (EVENT_START_OFFSET: 22:00 UTC on the event date).
 
 function pct(correct: number, n: number): number | null {
   return n ? Math.round((correct / n) * 100) : null;

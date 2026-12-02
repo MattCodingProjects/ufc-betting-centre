@@ -35,3 +35,13 @@ export function currentEventsOrderSql(column = "e.date", id = "e.id"): string {
 /** Past and current fragments for the usual `events e` alias. */
 export const EVENT_IS_PAST = eventIsPastSql();
 export const EVENT_IS_CURRENT = eventIsCurrentSql();
+
+/**
+ * SQLite datetime modifier for when an event starts on its stored date
+ * (UTC). Events store a date only; 22:00 UTC is about when early prelims
+ * start for a US evening card. Odds snapshots captured before
+ * `datetime(e.date, EVENT_START_OFFSET)` make up the closing line (the
+ * accuracy market baseline and the bet ledger's CLV both use it). For a TBA
+ * date (empty or NULL) the expression is NULL, so nothing counts as closing.
+ */
+export const EVENT_START_OFFSET = "+22 hours";
