@@ -33,6 +33,8 @@ const PAGES = [
   { name: "event-1", path: "/events/1" },
   { name: "fight-1-1", path: "/events/1/fights/1" },
   { name: "fighters", path: "/fighters" },
+  { name: "fighters-search-hal", path: "/fighters?q=hal" },
+  { name: "fighters-compare-17-23", path: "/fighters/compare?a=17&b=23" },
   { name: "fighter-17", path: "/fighters/17" },
   { name: "fighter-29", path: "/fighters/29" },
   { name: "critics", path: "/critics" },
