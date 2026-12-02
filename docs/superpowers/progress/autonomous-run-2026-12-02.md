@@ -53,6 +53,11 @@ and updates it before ending.
   - 2E freshness (a088a32..bf634ab): scraper_runs recording (best effort), `UFC_RUN_RESULT` line, `/api/status`, navbar LAST SYNC, FreshnessStrip, refresh shows SKIPPED for analyze without a key.
   - 2F scrapers (6651ac9..4f308cf): BetMMA prices stored, consensus moneyline snapshots, whole-token fighter matching, result method/round/time parsing, results pass, stale stats refetch, Reddit UA, praw dropped. pytest 303.
 - 2Z integration agent and two independent reviewers (web, scraper) launched.
+- 2Z DONE (6f33be0..d051599): navbar PAST/ACCURACY + two-row mobile bar, home PAST EVENTS link, smoke covers 11 pages (33 checks), real README, SETUP and scraper README updated.
+- Review of iterations 1 to 2:
+  - Web: refresh POST had no same-origin check (CSRF could trigger scrapers and spend API credit); '' (TBA) dates classed as past; stale refresh reset timer; fighter route local-time cutoff; unterminated block comment silently drops migration statements; DNS rebinding bypasses same-origin check; /api/status polled twice. Maths (odds, de-vig, EV, Kelly, Wilson, Brier, calibration) verified correct.
+  - Scraper: pruning deleted user manual odds; backup filename race in both migration runners (also caused a flaky test); seed test time columns; No Contest kept old winner; match_fighter regressions on Jr./O'Malley; refresh fallback run row when recorded=false.
+  - Two fixer agents launched (web incl. migrate.ts/migrate.py/refresh route; scraper events/critics/seed test).
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
