@@ -6,7 +6,7 @@ interface SkeletonProps {
 }
 
 const SHIMMER =
-  "bg-[linear-gradient(90deg,#1f1f1f_0%,#333_50%,#1f1f1f_100%)] bg-[length:200%_100%] animate-[skeleton_1.4s_linear_infinite]";
+  "bg-[linear-gradient(90deg,#1f1f1f_0%,#333_50%,#1f1f1f_100%)] bg-[length:200%_100%] animate-[skeleton_1.4s_linear_infinite] motion-reduce:animate-none";
 
 const SHAPES: Record<SkeletonKind, string> = {
   row:  `h-[14px] w-full ${SHIMMER}`,
@@ -16,9 +16,10 @@ const SHAPES: Record<SkeletonKind, string> = {
 
 export function Skeleton({ kind = "row", count = 3 }: SkeletonProps) {
   return (
-    <div className="flex flex-col gap-2" aria-busy="true" aria-live="polite">
+    <div className="flex flex-col gap-2" role="status" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading</span>
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className={SHAPES[kind]} />
+        <div key={i} className={SHAPES[kind]} aria-hidden="true" />
       ))}
     </div>
   );
