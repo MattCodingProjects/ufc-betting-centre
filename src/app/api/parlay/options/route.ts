@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { EVENT_IS_CURRENT, currentEventsOrderSql, eventIsCurrentSql } from "@/lib/eventDates";
 
 interface FightRow {
   fight_id: number;
@@ -86,8 +87,8 @@ export async function GET() {
        JOIN events e ON f.event_id = e.id
        JOIN fighters fa ON f.fighter_a_id = fa.id
        JOIN fighters fb ON f.fighter_b_id = fb.id
-       WHERE e.date >= date('now', '-1 day')
-       ORDER BY e.date ASC, f.bout_order DESC`
+       WHERE ${EVENT_IS_CURRENT}
+       ORDER BY ${currentEventsOrderSql()}, f.bout_order DESC`
     )
     .all() as FightRow[];
 
@@ -97,7 +98,7 @@ export async function GET() {
        FROM recommended_bets
        WHERE fight_id IN (
          SELECT id FROM fights WHERE event_id IN (
-           SELECT id FROM events WHERE date >= date('now', '-1 day')
+           SELECT id FROM events WHERE ${eventIsCurrentSql("date")}
          )
        )`
     )

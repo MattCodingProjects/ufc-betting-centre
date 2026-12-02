@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { EVENT_IS_CURRENT, currentEventsOrderSql, eventIsCurrentSql } from "@/lib/eventDates";
 
 export async function GET() {
   const db = getDb();
@@ -8,8 +9,8 @@ export async function GET() {
     .prepare(
       `SELECT id, name, date, venue, location
        FROM events
-       WHERE date >= date('now', '-1 day')
-       ORDER BY date ASC`
+       WHERE ${eventIsCurrentSql("date")}
+       ORDER BY ${currentEventsOrderSql("date", "id")}`
     )
     .all() as Array<{
       id: number;
@@ -30,7 +31,7 @@ export async function GET() {
        JOIN fighters fa ON f.fighter_a_id = fa.id
        JOIN fighters fb ON f.fighter_b_id = fb.id
        JOIN events e ON f.event_id = e.id
-       WHERE e.date >= date('now', '-1 day')
+       WHERE ${EVENT_IS_CURRENT}
        ORDER BY f.event_id, f.bout_order DESC`
     )
     .all() as Array<{

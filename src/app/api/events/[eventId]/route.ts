@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { idParam, jsonError, jsonOk } from "@/lib/api";
 import { AI_PICK_CTE } from "@/lib/accuracy";
+import { eventIsPastSql } from "@/lib/eventDates";
 
 interface FightResultRow {
   winner_id: number | null;
@@ -30,7 +31,7 @@ export async function GET(
   }
 
   const { is_past } = db
-    .prepare("SELECT date < date('now', '-1 day') AS is_past FROM events WHERE id = ?")
+    .prepare(`SELECT ${eventIsPastSql("date")} AS is_past FROM events WHERE id = ?`)
     .get(eventId) as { is_past: number | null };
 
   const fights = db

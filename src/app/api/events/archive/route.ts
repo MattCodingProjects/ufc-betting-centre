@@ -1,12 +1,13 @@
 import { getDb } from "@/lib/db";
 import { intParam, jsonOk } from "@/lib/api";
 import { AI_PICK_CTE } from "@/lib/accuracy";
+import { EVENT_IS_PAST } from "@/lib/eventDates";
 
 /**
  * GET /api/events/archive?limit=20&offset=0
  *
- * Past events (date before yesterday, the same cutoff that /api/events uses
- * for "current"), newest first, with fight and result counts, the main event
+ * Past events (dated before yesterday, see src/lib/eventDates.ts; TBA cards
+ * without a date are never past), newest first, with fight and result counts, the main event
  * result and the AI pick tally per event (one AI pick per fight, see
  * src/lib/accuracy.ts).
  */
@@ -69,7 +70,7 @@ export interface ArchiveResponse {
   hasMore: boolean;
 }
 
-const PAST = "e.date < date('now', '-1 day')";
+const PAST = EVENT_IS_PAST;
 
 export async function GET(request: Request) {
   const limit = intParam(request, "limit", {

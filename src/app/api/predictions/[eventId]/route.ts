@@ -1,13 +1,14 @@
 import { getDb } from "@/lib/db";
 import { idParam, jsonError, jsonOk } from "@/lib/api";
+import { eventIsPastSql } from "@/lib/eventDates";
 
 /**
  * GET /api/predictions/[eventId]
  *
  * Critic picks for one card: the event, its fights (with result columns,
  * null until decided), each critic's latest pick per fight and the sorted
- * list of critic names. `isPast` uses the same cut-off as the events list
- * (an event dated before yesterday is past).
+ * list of critic names. `isPast` uses the shared cut-off in
+ * src/lib/eventDates.ts (dated before yesterday; a TBA date is never past).
  */
 
 interface EventMeta {
@@ -31,7 +32,7 @@ export async function GET(
   const eventRow = db
     .prepare(
       `SELECT id, name, date, venue, location,
-        (date IS NOT NULL AND date < date('now', '-1 day')) AS is_past
+        ${eventIsPastSql("date")} AS is_past
        FROM events WHERE id = ?`
     )
     .get(eventId) as

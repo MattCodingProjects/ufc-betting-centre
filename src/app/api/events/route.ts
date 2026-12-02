@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { EVENT_IS_CURRENT, currentEventsOrderSql } from "@/lib/eventDates";
 
 export async function GET() {
   const db = getDb();
@@ -34,8 +35,8 @@ export async function GET() {
          JOIN fights f ON rb.fight_id = f.id
          WHERE f.event_id = e.id) as recommended_bet_count
        FROM events e
-       WHERE e.date >= date('now', '-1 day')
-       ORDER BY e.date ASC`
+       WHERE ${EVENT_IS_CURRENT}
+       ORDER BY ${currentEventsOrderSql()}`
     )
     .all();
 
