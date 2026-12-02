@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import BankrollSettings from "@/components/BankrollSettings";
+import PageTitle from "@/components/PageTitle";
 import LogBetDialog, { LOG_BET_BUTTON, type LogBetLeg } from "@/components/LogBetDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -372,6 +373,7 @@ export default function ParlayPage() {
 
   return (
     <div>
+      <PageTitle title="Parlay builder" />
       <div role="status" aria-atomic="true" className="sr-only" data-testid="slip-status">
         {announcement}
       </div>

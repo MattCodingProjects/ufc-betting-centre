@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import BankrollChart from "@/components/BankrollChart";
+import PageTitle from "@/components/PageTitle";
 import SectionRule from "@/components/SectionRule";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -387,6 +388,7 @@ export default function LedgerPage() {
 
   return (
     <div>
+      <PageTitle title="Bet ledger" />
       <nav aria-label="Breadcrumb" className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link href="/" className="hover:text-white">
           HOME
