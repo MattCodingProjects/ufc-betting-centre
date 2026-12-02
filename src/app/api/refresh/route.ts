@@ -2,7 +2,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import { jsonError, requireSameOrigin, withErrorHandling } from "@/lib/api";
-import { getDb } from "@/lib/db";
+import { dbPath, getDb } from "@/lib/db";
 import {
   parseRunResult,
   stripRunResult,
@@ -10,16 +10,14 @@ import {
   type RunCounts,
   type RunStatus,
 } from "@/lib/freshness";
+import { acquireRefreshLock, refreshLockPath, type RefreshLock } from "@/lib/refreshLock";
+// The step list is shared with scraper/run_all.py (scheduled runs).
+import pipeline from "../../../../scraper/steps.json";
 
 const execFileAsync = promisify(execFile);
 
-const STEPS = [
-  { key: "events", name: "Scraping events", script: "scrape_events.py" },
-  { key: "fighters", name: "Scraping fighter stats", script: "scrape_fighters.py" },
-  { key: "social", name: "Fetching social posts", script: "scrape_social.py" },
-  { key: "critics", name: "Scraping critic picks", script: "scrape_critics.py" },
-  { key: "analyze", name: "Generating AI analysis", script: "analyze.py" },
-] as const;
+const STEPS: readonly { key: string; name: string; script: string }[] = pipeline.steps;
+const STEP_TIMEOUT_MS = pipeline.step_timeout_seconds * 1000;
 
 // The error detail sent over SSE is capped to its last 2 KB; the full text
 // still goes to the server log.
@@ -27,7 +25,8 @@ const ERROR_TAIL_BYTES = 2048;
 
 // One refresh at a time: the scrapers all write to one SQLite file. The flag
 // lives on globalThis so a dev-mode module reload does not reset it while a
-// run is still in flight.
+// run is still in flight. Across processes (a scheduled run_all.py, a second
+// server) the lock file next to the database does the same job.
 const lock = globalThis as typeof globalThis & { __ufcRefreshRunning?: boolean };
 
 // Errors that mean the Python interpreter could not be started at all.
@@ -88,6 +87,10 @@ async function postRefresh(request: Request) {
   if (lock.__ufcRefreshRunning) {
     return jsonError(409, "Refresh already running");
   }
+  const fileLock: RefreshLock | null = acquireRefreshLock(refreshLockPath(dbPath()), "refresh");
+  if (!fileLock) {
+    return jsonError(409, "Refresh already running");
+  }
   lock.__ufcRefreshRunning = true;
 
   const scraperDir = path.join(process.cwd(), "scraper");
@@ -141,6 +144,7 @@ async function postRefresh(request: Request) {
           });
 
           const startedAt = new Date();
+          fileLock.touch();
           try {
             console.log(`[Refresh] ${step.name}...`);
             const { stdout, stderr } = await execFileAsync(
@@ -148,7 +152,7 @@ async function postRefresh(request: Request) {
               [step.script],
               {
                 cwd: scraperDir,
-                timeout: 600000,
+                timeout: STEP_TIMEOUT_MS,
                 maxBuffer: 16 * 1024 * 1024,
                 env: {
                   ...process.env,
@@ -262,6 +266,7 @@ async function postRefresh(request: Request) {
           results,
         });
       } finally {
+        fileLock.release();
         lock.__ufcRefreshRunning = false;
         if (!clientGone) {
           try {

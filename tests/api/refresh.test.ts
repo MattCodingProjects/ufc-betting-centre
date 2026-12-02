@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openRawDb, setupSeededDb } from "../helpers/db";
@@ -212,3 +214,109 @@ describe("POST /api/refresh same-origin guard", () => {
     expect(fs.existsSync(marker)).toBe(true);
   });
 });
+
+describe("POST /api/refresh cross-process lock", () => {
+  const lockFile = () => `${dbFile()}.refresh.lock`;
+
+  /** A script that leaves a marker and reports whether the lock file exists. */
+  function lockProbePython(marker: string): string {
+    const file = path.join(process.env.UFC_TEST_TMPDIR!, `lock-python-${process.pid}.sh`);
+    fs.writeFileSync(
+      file,
+      `#!/bin/sh
+touch "${marker}"
+if grep -q '"origin":"refresh"' "$UFC_DB_PATH.refresh.lock" 2>/dev/null; then held=yes; else held=no; fi
+echo "UFC_RUN_RESULT {\\"scraper\\": \\"x\\", \\"status\\": \\"success\\", \\"exit_code\\": 0, \\"skip_reason\\": null, \\"message\\": \\"lock=$held\\", \\"recorded\\": true}"
+`,
+      { mode: 0o755 }
+    );
+    return file;
+  }
+
+  afterEach(() => {
+    fs.rmSync(lockFile(), { force: true });
+  });
+
+  it("answers 409 without running a step while another process holds the lock", async () => {
+    const marker = path.join(process.env.UFC_TEST_TMPDIR!, `lock-ran-${process.pid}-a`);
+    process.env.SCRAPER_PYTHON = lockProbePython(marker);
+    // A scheduled run_all.py in a live process (this one) took the lock.
+    const held = JSON.stringify({
+      pid: process.pid,
+      origin: "schedule",
+      started_at: new Date().toISOString(),
+      host: os.hostname(),
+      token: "someone-else",
+    });
+    fs.writeFileSync(lockFile(), held);
+
+    const { POST } = await import("@/app/api/refresh/route");
+    const res = await callRoute(POST, "/api/refresh", {}, { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "Refresh already running" });
+    expect(fs.existsSync(marker)).toBe(false);
+    // The other run's lock is left alone.
+    expect(fs.readFileSync(lockFile(), "utf8")).toBe(held);
+    // The in-memory flag was not left set by the refused request.
+    const lock = globalThis as typeof globalThis & { __ufcRefreshRunning?: boolean };
+    expect(lock.__ufcRefreshRunning).toBe(false);
+  });
+
+  it("holds the lock file during the run and removes it afterwards", async () => {
+    const marker = path.join(process.env.UFC_TEST_TMPDIR!, `lock-ran-${process.pid}-b`);
+    process.env.SCRAPER_PYTHON = lockProbePython(marker);
+    const evs = await runRefresh();
+    const completes = evs.filter((e) => e.type === "step_complete");
+    expect(completes).toHaveLength(5);
+    for (const e of completes) expect(e.message).toBe("lock=yes");
+    expect(fs.existsSync(lockFile())).toBe(false);
+  });
+
+  it("breaks a stale lock (dead pid, or untouched for 30 minutes)", async () => {
+    const { POST } = await import("@/app/api/refresh/route");
+    process.env.SCRAPER_PYTHON = lockProbePython(
+      path.join(process.env.UFC_TEST_TMPDIR!, `lock-ran-${process.pid}-c`)
+    );
+
+    // Untouched for 31 minutes, even though its pid (this process) is alive.
+    fs.writeFileSync(
+      lockFile(),
+      JSON.stringify({ pid: process.pid, origin: "schedule", started_at: "x", host: os.hostname(), token: "t" })
+    );
+    const old = new Date(Date.now() - 31 * 60 * 1000);
+    fs.utimesSync(lockFile(), old, old);
+    expect((await callRoute(POST, "/api/refresh", {}, { method: "POST" })).status).toBe(200);
+    expect(fs.existsSync(lockFile())).toBe(false);
+
+    // Fresh, but its process is gone (POSIX pid check).
+    fs.writeFileSync(
+      lockFile(),
+      JSON.stringify({ pid: deadPid(), origin: "schedule", started_at: "x", host: os.hostname(), token: "t" })
+    );
+    expect((await callRoute(POST, "/api/refresh", {}, { method: "POST" })).status).toBe(200);
+    expect(fs.existsSync(lockFile())).toBe(false);
+  });
+
+  it("keeps a plan event identical to the shared step list", async () => {
+    process.env.SCRAPER_PYTHON = lockProbePython(
+      path.join(process.env.UFC_TEST_TMPDIR!, `lock-ran-${process.pid}-d`)
+    );
+    const evs = await runRefresh();
+    expect(evs[0]).toEqual({
+      type: "plan",
+      steps: [
+        { key: "events", name: "Scraping events" },
+        { key: "fighters", name: "Scraping fighter stats" },
+        { key: "social", name: "Fetching social posts" },
+        { key: "critics", name: "Scraping critic picks" },
+        { key: "analyze", name: "Generating AI analysis" },
+      ],
+    });
+  });
+});
+
+/** The pid of a process that has already exited. */
+function deadPid(): number {
+  const child = spawnSync(process.execPath, ["-e", ""]);
+  return child.pid!;
+}
