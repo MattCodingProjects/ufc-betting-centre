@@ -44,10 +44,15 @@ export default function CriticsHubPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Bumping an attempt counter re-runs the matching effect (used by retry).
+  const [eventsAttempt, setEventsAttempt] = useState(0);
+  const [predictionsAttempt, setPredictionsAttempt] = useState(0);
+
   useEffect(() => {
     async function loadEvents() {
       try {
         const res = await fetch("/api/events");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const list: EventOption[] = Array.isArray(data) ? data : [];
         setEvents(list);
@@ -59,12 +64,10 @@ export default function CriticsHubPage() {
       }
     }
     loadEvents();
-  }, []);
+  }, [eventsAttempt]);
 
   useEffect(() => {
     if (!selectedEventId) return;
-    setLoading(true);
-    setError(null);
     async function loadPredictions() {
       try {
         const res = await fetch(`/api/predictions/${selectedEventId}`);
@@ -83,29 +86,21 @@ export default function CriticsHubPage() {
       }
     }
     loadPredictions();
-  }, [selectedEventId]);
+  }, [selectedEventId, predictionsAttempt]);
 
-  function refetch() {
-    if (!selectedEventId) return;
+  function selectEvent(id: number) {
+    if (id === selectedEventId) return;
     setLoading(true);
     setError(null);
-    fetch(`/api/predictions/${selectedEventId}`)
-      .then((res) => {
-        if (!res.ok) throw new Error("predictions fetch failed");
-        return res.json();
-      })
-      .then((data) => {
-        setFights(Array.isArray(data?.fights) ? data.fights : []);
-        setPredictions(Array.isArray(data?.predictions) ? data.predictions : []);
-        setCritics(Array.isArray(data?.critics) ? data.critics : []);
-      })
-      .catch(() => {
-        setError("predictions");
-        setFights([]);
-        setPredictions([]);
-        setCritics([]);
-      })
-      .finally(() => setLoading(false));
+    setSelectedEventId(id);
+  }
+
+  // Retry whichever request failed: the event list, or the selected card's predictions.
+  function refetch() {
+    setLoading(true);
+    setError(null);
+    if (selectedEventId) setPredictionsAttempt((n) => n + 1);
+    else setEventsAttempt((n) => n + 1);
   }
 
   function getCriticPick(
@@ -159,7 +154,7 @@ export default function CriticsHubPage() {
             return (
               <button
                 key={ev.id}
-                onClick={() => setSelectedEventId(ev.id)}
+                onClick={() => selectEvent(ev.id)}
                 className={`px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
                     ? "bg-ufc-red border-ufc-red text-white"
@@ -183,6 +178,12 @@ export default function CriticsHubPage() {
       ) : error === "events" ? (
         <ErrorState
           title="Couldn't load critics"
+          body="The events API returned an error."
+          retry={refetch}
+        />
+      ) : error === "predictions" ? (
+        <ErrorState
+          title="Couldn't load critics"
           body="The predictions API returned an error."
           retry={refetch}
         />
@@ -190,12 +191,6 @@ export default function CriticsHubPage() {
         <p className="text-center text-ufc-gray-2 py-16 font-mono text-label-sm tracking-[2px]">
           NO FIGHTS ON THIS CARD.
         </p>
-      ) : error === "predictions" ? (
-        <ErrorState
-          title="Couldn't load critics"
-          body="The predictions API returned an error."
-          retry={refetch}
-        />
       ) : critics.length === 0 ? (
         <EmptyState
           label="NO CRITIC PREDICTIONS YET"
