@@ -51,7 +51,7 @@ export default function FightCardPage() {
     setError(false);
     try {
       const res = await fetch(`/api/events/${eventId}`);
-      if (res.status === 404) {
+      if (res.status === 404 || res.status === 400) {
         // Unknown event: render the not-found EmptyState, not a retryable error.
         setEvent(null);
         setFights([]);
