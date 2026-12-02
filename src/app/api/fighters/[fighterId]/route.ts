@@ -1,5 +1,6 @@
 import { idParam, jsonError, jsonOk } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { EVENT_IS_CURRENT } from "@/lib/eventDates";
 
 type BoutResult = "W" | "L" | "PENDING";
 
@@ -22,15 +23,6 @@ interface Bout extends BoutRow {
 interface Streak {
   type: "W" | "L";
   count: number;
-}
-
-/** Local calendar date `days` days from now as "YYYY-MM-DD". */
-function localDateOffset(days: number): string {
-  const now = new Date();
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 /**
@@ -57,7 +49,8 @@ const BOUTS_SQL = `
     CASE WHEN f.fighter_a_id = :id THEN f.fighter_b_id ELSE f.fighter_a_id END AS opponent_id,
     CASE WHEN f.fighter_a_id = :id THEN fb.name ELSE fa.name END AS opponent_name,
     (SELECT p.picked_fighter_id FROM predictions p WHERE p.fight_id = f.id AND p.source_type = 'ai'
-      ORDER BY p.confidence DESC, p.id DESC LIMIT 1) AS ai_pick_id
+      ORDER BY p.confidence DESC, p.id DESC LIMIT 1) AS ai_pick_id,
+    ${EVENT_IS_CURRENT} AS is_current
   FROM fights f JOIN events e ON e.id = f.event_id
   JOIN fighters fa ON fa.id = f.fighter_a_id JOIN fighters fb ON fb.id = f.fighter_b_id
   WHERE :id IN (f.fighter_a_id, f.fighter_b_id)
@@ -80,15 +73,15 @@ export async function GET(
     return jsonError(404, "Fighter not found");
   }
 
-  const rows = db.prepare(BOUTS_SQL).all({ id }) as BoutRow[];
+  const rows = db.prepare(BOUTS_SQL).all({ id }) as (BoutRow & { is_current: number })[];
 
-  // A bout counts as upcoming from the day before its date onward (time zone
-  // slack for cards that run past midnight) until a winner is recorded.
-  const cutoff = localDateOffset(-1);
+  // A bout is upcoming until a winner is recorded while its event is current
+  // (the shared UTC cut-off in src/lib/eventDates.ts, which keeps the day
+  // after the card and TBA dates current, the same as the events routes).
   const upcoming: Bout[] = [];
   const history: Bout[] = [];
-  for (const row of rows) {
-    if (row.winner_id === null && row.date >= cutoff) {
+  for (const { is_current, ...row } of rows) {
+    if (row.winner_id === null && is_current === 1) {
       upcoming.push({ ...row, result: "PENDING" });
     } else {
       const result: BoutResult =
@@ -96,8 +89,9 @@ export async function GET(
       history.push({ ...row, result });
     }
   }
-  // Soonest bout first.
+  // Soonest bout first; TBA cards (no date) after every dated bout.
   upcoming.reverse();
+  upcoming.sort((a, b) => Number(a.date === "") - Number(b.date === ""));
 
   return jsonOk({ fighter, upcoming, history, streak: computeStreak(history) });
 }
