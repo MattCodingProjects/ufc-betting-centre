@@ -1,0 +1,13 @@
+{
+  "_comment": "SYNTHETIC FIXTURE: hand-written Reddit search.json shape for scrape_social. Not captured from reddit.com.",
+  "kind": "Listing",
+  "data": {
+    "children": [
+      {"kind": "t3", "data": {"title": "Ashcombe vs Rebecki prediction thread", "selftext": "Who wins? I think KO in round 2.", "author": "fan_one", "permalink": "/r/MMA/comments/aaa/thread_one/", "created_utc": 1893000000}},
+      {"kind": "t3", "data": {"title": "Random photo of the arena", "selftext": "", "author": "fan_two", "permalink": "/r/MMA/comments/bbb/photo/", "created_utc": 1893000100}},
+      {"kind": "t3", "data": {"title": "Betting breakdown for the main event", "author": "fan_three", "permalink": "/r/MMA/comments/ccc/breakdown/", "created_utc": "bad"}},
+      {"kind": "t3", "data": {"selftext": "no title, must be ignored", "permalink": "/r/MMA/comments/ddd/x/"}},
+      {"kind": "t3", "data": {"title": "Odds moved overnight", "author": null, "permalink": "", "created_utc": 1893000200}}
+    ]
+  }
+}

@@ -23,7 +23,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-DB_PATH = os.path.join(ROOT, "database", "ufc.db")
+# UFC_DB_PATH lets tests seed a temporary database instead of the real one.
+DB_PATH = os.environ.get("UFC_DB_PATH", os.path.join(ROOT, "database", "ufc.db"))
 SCHEMA_PATH = os.path.join(ROOT, "database", "schema.sql")
 
 SEED = 20261202
