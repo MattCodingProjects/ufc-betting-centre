@@ -42,6 +42,9 @@ and updates it before ending.
 - Stage 3: checkpoint written (`docs/CHECKPOINT-2026-12-02.md`), checkpoint commit `670d6b6` (tag push refused by proxy, tag is local only). tsc/lint/build/pytest all green.
 - Stage 4 plan written: `docs/superpowers/plans/2026-12-02-feature-expansion.md` (3 iterations, batches of parallel agents with exclusive file ownership).
 - Batch 1 launched: 1A, 1B, 1C, 1D, 1E in parallel; 1F waits for 1D's migration runner.
+- Batch 1 DONE (f713fc0..690c4ed plus 400-as-not-found fix on event page). Backlog items 1, 2, 4, 5, 6, 7 fixed (3 fixed earlier). Shared migration runner (TS + Python, parity tested, backups before migrating), migrations 0001 to 0004, vitest harness (`npm test`, 62 tests), `src/lib/api.ts` helpers, `e2e/smoke.cjs`, demo extras (364 odds snapshots, 20 fight results, 10 scraper runs). Exit checks: pytest 186, vitest 62, tsc clean, lint 0 errors, build OK, smoke 21/21. Shared DB reseeded, dev server restarted with fast-fail scraper env.
+  - Selection key normalisation pinned by 1F: lowercase, collapse whitespace (JS `\s` set), trim, strip trailing ASCII `.` and `!`, trim, prefix `bet:`. Python impl in `scraper/demo_extras/odds.py`.
+- Batch 2 launched: 2A to 2F in parallel.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
