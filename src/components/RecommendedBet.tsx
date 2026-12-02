@@ -138,30 +138,32 @@ function BetCard({
         <div className="mt-auto pt-3">
           <div className="border-t border-ufc-border-soft pt-3">
             {current && a ? (
-              <dl className="grid grid-cols-3 gap-x-3 gap-y-2 font-mono">
-                <div className="min-w-0">
-                  <dt className="text-label-sm text-ufc-gray-2">PRICE</dt>
-                  <dd className="text-mono-data tabular-nums text-white mt-1">
-                    {formatOdds(current.odds, settings.oddsFormat)}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-label-sm text-ufc-gray-2">EDGE</dt>
-                  <dd className={`text-mono-data tabular-nums font-bold mt-1 ${edgeTone(a.edge)}`}>
-                    {a.edge !== null ? formatEdge(a.edge) : "N/A"}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-label-sm text-ufc-gray-2">STAKE</dt>
-                  <dd className="text-mono-data tabular-nums mt-1">
-                    <StakeValue a={a} settled={settled} />
-                  </dd>
-                </div>
-                <div className="col-span-3 text-label-sm text-ufc-gray-2 break-words">
+              <>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 font-mono">
+                  <div className="min-w-0">
+                    <dt className="text-label-sm text-ufc-gray-2">PRICE</dt>
+                    <dd className="text-mono-data tabular-nums text-white mt-1">
+                      {formatOdds(current.odds, settings.oddsFormat)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-label-sm text-ufc-gray-2">EDGE</dt>
+                    <dd className={`text-mono-data tabular-nums font-bold mt-1 ${edgeTone(a.edge)}`}>
+                      {a.edge !== null ? formatEdge(a.edge) : "N/A"}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-label-sm text-ufc-gray-2">STAKE</dt>
+                    <dd className="text-mono-data tabular-nums mt-1">
+                      <StakeValue a={a} settled={settled} />
+                    </dd>
+                  </div>
+                </dl>
+                <p className="font-mono text-label-sm text-ufc-gray-2 mt-2 break-words">
                   {sourceLabel(current)} · {formatAge(current.capturedAt, now)} · VIG NOT REMOVED
                   {a.ev !== null ? ` · EV ${formatSignedMoney(a.ev * 100)} PER $100` : ""}
-                </div>
-              </dl>
+                </p>
+              </>
             ) : (
               <p className="font-mono text-label-sm text-ufc-gray-2">NO PRICE FOR THIS BET.</p>
             )}
