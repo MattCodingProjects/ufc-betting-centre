@@ -1,170 +1,298 @@
-import sqlite3
-import os
+"""Scrape upcoming UFC events and their fight cards from UFC.com.
+
+Writes: events (name, date, location), fighters (name only; stats come from
+scrape_fighters.py) and fights (pairing, weight class, card position, bout
+order, winner once the result is posted).
+"""
+
+import logging
 import re
-import time
+import sys
 from datetime import datetime, timezone
-import requests
+from urllib.parse import urljoin
+
 from bs4 import BeautifulSoup
-from config import DB_PATH, SCRAPE_DELAY
+
+import config
+from common import RunStats, atomic, get_db, setup_logging
+from http_client import FetchError, HttpClient
+
+log = logging.getLogger("scraper.events")
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    schema_path = os.path.join(os.path.dirname(__file__), "..", "database", "schema.sql")
-    with open(schema_path) as f:
-        conn.executescript(f.read())
-    return conn
+# ---------------------------------------------------------------------------
+# Pure parsing helpers (html -> dicts)
+# ---------------------------------------------------------------------------
 
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-}
+def fix_name(raw):
+    """Add spaces before uppercase letters in concatenated names like
+    'KhamzatChimaev' -> 'Khamzat Chimaev', and collapse whitespace."""
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", raw or "")
+    return spaced.strip()
 
 
-def scrape_upcoming_events():
-    """Scrape upcoming UFC events from UFC.com."""
-    print("Scraping UFC events...")
+def parse_timestamp(value):
+    """Unix timestamp (string or int) -> 'YYYY-MM-DD' in UTC, or '' if unusable."""
     try:
-        resp = requests.get("https://www.ufc.com/events", headers=HEADERS, timeout=15)
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        print(f"Failed to fetch events page: {e}")
-        return
+        ts = int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return ""
+    if ts <= 0:
+        return ""
+    try:
+        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
 
-    soup = BeautifulSoup(resp.text, "html.parser")
-    cards = soup.select(".c-card-event--result")
-    print(f"Found {len(cards)} events on listing page")
 
-    db = get_db()
+def parse_event_listing(html, base_url=config.UFC_BASE_URL):
+    """Parse the UFC.com /events listing into event dicts.
 
-    for card in cards:
+    Returns [{name, url, date, location}]. Cards without a headline link are
+    skipped.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    events = []
+    for card in soup.select(".c-card-event--result"):
         headline = card.select_one(".c-card-event--result__headline a")
         if not headline:
             continue
-
+        # get_text(strip=True) without a separator, exactly as before: the
+        # event name is the upsert key, so its extraction must stay stable.
         name = headline.get_text(strip=True)
-        href = headline.get("href", "")
-        url = href if href.startswith("http") else f"https://www.ufc.com{href}"
-
-        # Date from timestamp
+        href = (headline.get("href") or "").strip()
+        if not name or not href:
+            continue
         ts_el = card.select_one("[data-main-card-timestamp]")
-        date_str = ""
-        if ts_el:
-            ts = int(ts_el.get("data-main-card-timestamp", "0"))
-            if ts:
-                date_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
-
-        # Location
+        date = parse_timestamp(ts_el.get("data-main-card-timestamp")) if ts_el else ""
         location_el = card.select_one(".c-card-event--result__location")
         location = location_el.get_text(strip=True) if location_el else ""
-
-        # Upsert event
-        existing = db.execute("SELECT id FROM events WHERE name = ?", (name,)).fetchone()
-        if existing:
-            db.execute(
-                "UPDATE events SET date = ?, location = ?, updated_at = datetime('now') WHERE id = ?",
-                (date_str, location, existing["id"]),
-            )
-            event_id = existing["id"]
-        else:
-            cursor = db.execute(
-                "INSERT INTO events (name, date, venue, location) VALUES (?, ?, ?, ?)",
-                (name, date_str, "", location),
-            )
-            event_id = cursor.lastrowid
-
-        db.commit()
-
-        time.sleep(SCRAPE_DELAY)
-        scrape_event_fights(db, event_id, url)
-
-    db.close()
-    print("Done scraping events.")
+        events.append(
+            {
+                "name": name,
+                "url": urljoin(base_url + "/", href),
+                "date": date,
+                "location": location,
+            }
+        )
+    return events
 
 
-def scrape_event_fights(db, event_id, url):
-    """Scrape fights from an event detail page."""
-    print(f"  Scraping fights: {url}")
-    try:
-        resp = requests.get(url, headers=HEADERS, timeout=15)
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        print(f"  Failed: {e}")
-        return
+def parse_event_fights(html):
+    """Parse a UFC.com event page into fight dicts, in page order.
 
-    soup = BeautifulSoup(resp.text, "html.parser")
+    Returns [{name_a, name_b, weight_class, card_position, bout_order,
+    winner}] where winner is 'a', 'b' or None. Fighter A is the first corner
+    name on the page (blue corner body), fighter B the second (red). The first
+    fight on the page (main event) gets the highest bout_order; skipped
+    entries do not consume a bout_order (same numbering as before).
+    """
+    soup = BeautifulSoup(html, "html.parser")
     fight_els = soup.select(".c-listing-fight")
-    print(f"  Found {len(fight_els)} fights")
-
-    bout_order = len(fight_els)
-    for fight_el in fight_els:
+    total = len(fight_els)
+    bout_order = total
+    fights = []
+    for index, fight_el in enumerate(fight_els):
         names = fight_el.select(".c-listing-fight__corner-name")
         if len(names) < 2:
+            log.debug("fight #%d: fewer than two corner names, skipped", index + 1)
             continue
-
         name_a = fix_name(names[0].get_text(strip=True))
         name_b = fix_name(names[1].get_text(strip=True))
-
-        if not name_a or not name_b:
+        if not name_a or not name_b or name_a == name_b:
+            log.debug("fight #%d: unusable names %r / %r, skipped", index + 1, name_a, name_b)
             continue
 
         wc_el = fight_el.select_one(".c-listing-fight__class-text")
         weight_class = wc_el.get_text(strip=True) if wc_el else ""
 
-        card_position = "main" if bout_order > len(fight_els) // 2 else "prelim"
-
-        fighter_a_id = upsert_fighter(db, name_a)
-        fighter_b_id = upsert_fighter(db, name_b)
-
-        # Check for winner (past events have win/loss indicators)
-        # Blue corner = fighter A (first name), Red corner = fighter B
-        winner_id = None
+        winner = None
         blue_body = fight_el.select_one(".c-listing-fight__corner-body--blue")
         red_body = fight_el.select_one(".c-listing-fight__corner-body--red")
         if blue_body and blue_body.select_one(".c-listing-fight__outcome--win"):
-            winner_id = fighter_a_id
+            winner = "a"
         elif red_body and red_body.select_one(".c-listing-fight__outcome--win"):
-            winner_id = fighter_b_id
+            winner = "b"
 
-        existing = db.execute(
-            "SELECT id FROM fights WHERE event_id = ? AND fighter_a_id = ? AND fighter_b_id = ?",
-            (event_id, fighter_a_id, fighter_b_id),
-        ).fetchone()
-
-        if existing:
-            if winner_id:
-                db.execute(
-                    "UPDATE fights SET winner_id = ? WHERE id = ?",
-                    (winner_id, existing["id"]),
-                )
-        else:
-            db.execute(
-                "INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order, winner_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (event_id, fighter_a_id, fighter_b_id, weight_class, card_position, bout_order, winner_id),
-            )
-
+        fights.append(
+            {
+                "name_a": name_a,
+                "name_b": name_b,
+                "weight_class": weight_class,
+                "card_position": "main" if bout_order > total // 2 else "prelim",
+                "bout_order": bout_order,
+                "winner": winner,
+            }
+        )
         bout_order -= 1
+    return fights
 
-    db.commit()
+
+# ---------------------------------------------------------------------------
+# Idempotent upserts
+# ---------------------------------------------------------------------------
 
 
-def fix_name(raw):
-    """Add spaces before uppercase letters in concatenated names like 'KhamzatChimaev' -> 'Khamzat Chimaev'."""
-    # Insert space before uppercase letters that follow lowercase letters
-    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", raw)
-    return spaced.strip()
+def upsert_event(db, event):
+    """Insert or update an event keyed by name. Returns (event_id, outcome).
+
+    An empty scraped date or location never overwrites a known value.
+    """
+    row = db.execute(
+        "SELECT id, date, location FROM events WHERE name = ?", (event["name"],)
+    ).fetchone()
+    if row is None:
+        cur = db.execute(
+            "INSERT INTO events (name, date, venue, location) VALUES (?, ?, '', ?)",
+            (event["name"], event["date"], event["location"]),
+        )
+        return cur.lastrowid, "inserted"
+
+    new_date = event["date"] or row["date"]
+    new_location = event["location"] or row["location"]
+    if (new_date, new_location) == (row["date"], row["location"]):
+        return row["id"], "unchanged"
+    db.execute(
+        "UPDATE events SET date = ?, location = ?, updated_at = datetime('now') WHERE id = ?",
+        (new_date, new_location, row["id"]),
+    )
+    return row["id"], "updated"
 
 
 def upsert_fighter(db, name):
-    """Insert fighter if not exists, return id."""
-    row = db.execute("SELECT id FROM fighters WHERE name = ?", (name,)).fetchone()
-    if row:
-        return row["id"]
-    cursor = db.execute("INSERT INTO fighters (name) VALUES (?)", (name,))
-    db.commit()
-    return cursor.lastrowid
+    """Insert the fighter if missing (name is UNIQUE) and return its id."""
+    db.execute("INSERT OR IGNORE INTO fighters (name) VALUES (?)", (name,))
+    return db.execute("SELECT id FROM fighters WHERE name = ?", (name,)).fetchone()["id"]
+
+
+def upsert_fight(db, event_id, fight):
+    """Insert or update one fight of an event. Returns 'inserted', 'updated'
+    or 'unchanged'.
+
+    The pairing is matched in either corner order so a corner swap on the
+    site does not create a duplicate row. A known winner is never cleared.
+    """
+    a_id = upsert_fighter(db, fight["name_a"])
+    b_id = upsert_fighter(db, fight["name_b"])
+    winner_id = {"a": a_id, "b": b_id}.get(fight["winner"])
+
+    row = db.execute(
+        """SELECT id, weight_class, card_position, bout_order, winner_id FROM fights
+           WHERE event_id = ?
+             AND ((fighter_a_id = ? AND fighter_b_id = ?)
+               OR (fighter_a_id = ? AND fighter_b_id = ?))
+           ORDER BY id LIMIT 1""",
+        (event_id, a_id, b_id, b_id, a_id),
+    ).fetchone()
+
+    if row is None:
+        db.execute(
+            """INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class,
+                                   card_position, bout_order, winner_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (event_id, a_id, b_id, fight["weight_class"], fight["card_position"],
+             fight["bout_order"], winner_id),
+        )
+        return "inserted"
+
+    new = (
+        fight["weight_class"] or row["weight_class"],
+        fight["card_position"],
+        fight["bout_order"],
+        winner_id if winner_id is not None else row["winner_id"],
+    )
+    old = (row["weight_class"], row["card_position"], row["bout_order"], row["winner_id"])
+    if new == old:
+        return "unchanged"
+    db.execute(
+        """UPDATE fights SET weight_class = ?, card_position = ?, bout_order = ?,
+               winner_id = ?, updated_at = datetime('now')
+           WHERE id = ?""",
+        (*new, row["id"]),
+    )
+    return "updated"
+
+
+def save_event_card(db, event_id, fights, stats):
+    """Upsert every fight of one event, isolating failures per fight."""
+    for fight in fights:
+        try:
+            with atomic(db):
+                stats.record(upsert_fight(db, event_id, fight))
+        except Exception:
+            stats.record("failed")
+            log.exception("fight %s vs %s: failed to save", fight.get("name_a"), fight.get("name_b"))
+
+
+# ---------------------------------------------------------------------------
+# Runner
+# ---------------------------------------------------------------------------
+
+
+def scrape_upcoming_events(db=None, client=None):
+    """Scrape the event listing and each event's card. Returns RunStats."""
+    stats = RunStats("events")
+    fight_stats = RunStats("fights")
+    client = client or HttpClient()
+    own_db = db is None
+    db = db or get_db()
+
+    try:
+        log.info("Fetching UFC event listing %s", config.UFC_EVENTS_URL)
+        try:
+            listing = client.get_text(config.UFC_EVENTS_URL)
+        except FetchError as e:
+            log.error("Failed to fetch events page: %s", e)
+            stats.fatal = True
+            return stats
+
+        events = parse_event_listing(listing)
+        log.info("Found %d events on listing page", len(events))
+        if not events:
+            log.warning("No events parsed; the listing markup may have changed")
+
+        for event in events:
+            try:
+                with atomic(db):
+                    event_id, outcome = upsert_event(db, event)
+                stats.record(outcome)
+            except Exception:
+                stats.record("failed")
+                log.exception("event %r: failed to save", event.get("name"))
+                continue
+
+            try:
+                html = client.get_text(event["url"])
+            except FetchError as e:
+                log.warning("event %r: card fetch failed: %s", event["name"], e)
+                fight_stats.record("failed")
+                continue
+            try:
+                fights = parse_event_fights(html)
+            except Exception:
+                log.exception("event %r: card parse failed", event["name"])
+                fight_stats.record("failed")
+                continue
+            log.info("%s: %d fights", event["name"], len(fights))
+            save_event_card(db, event_id, fights, fight_stats)
+    finally:
+        if own_db:
+            db.close()
+
+    stats.notes.append(fight_stats.summary())
+    # Fights failing wholesale (every card fetch failed) is a total failure too.
+    if fight_stats.total_failure and stats.succeeded:
+        stats.notes.append("every event card failed to load")
+        stats.fatal = True
+    return stats
+
+
+def main():
+    setup_logging()
+    stats = scrape_upcoming_events()
+    return stats.finish(log)
 
 
 if __name__ == "__main__":
-    scrape_upcoming_events()
+    sys.exit(main())
