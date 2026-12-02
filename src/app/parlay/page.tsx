@@ -334,7 +334,7 @@ export default function ParlayPage() {
                 setSelectedFightId(e.target.value ? Number(e.target.value) : null);
                 setSelectedMarketId(null);
               }}
-              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red focus:outline-none"
+              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
             >
               <option value="">SELECT FIGHT...</option>
               {options.map((o) => (
@@ -348,7 +348,7 @@ export default function ParlayPage() {
               value={selectedMarketId ?? ""}
               onChange={(e) => setSelectedMarketId(e.target.value || null)}
               disabled={!selectedFight}
-              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red focus:outline-none disabled:opacity-50"
+              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
             >
               <option value="">
                 {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
