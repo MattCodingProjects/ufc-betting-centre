@@ -1,53 +1,65 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { eventDayState, parseEventDate } from "@/lib/dates";
 
 interface Props {
   targetDate: string;
   size?: "sm" | "lg";
 }
 
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
 export default function CountdownTimer({ targetDate, size = "sm" }: Props) {
-  const [parts, setParts] = useState<{ d: number; h: number; live: boolean }>({
-    d: 0,
-    h: 0,
-    live: false,
-  });
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    function update() {
-      const diff = new Date(targetDate).getTime() - Date.now();
-      if (diff <= 0) {
-        setParts({ d: 0, h: 0, live: true });
-        return;
-      }
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor(
-        (diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)
-      );
-      setParts({ d: days, h: hours, live: false });
-    }
-    update();
-    const interval = setInterval(update, 60000);
+    const interval = setInterval(() => setNow(Date.now()), MINUTE);
     return () => clearInterval(interval);
-  }, [targetDate]);
-
-  if (parts.live) {
-    return (
-      <span className="font-mono text-ufc-red text-label-sm">LIVE</span>
-    );
-  }
+  }, []);
 
   const mainSize = size === "lg" ? "text-display-xl" : "text-[36px]";
   const unitSize = size === "lg" ? "text-display-md" : "text-[18px]";
+  const stateSize = size === "lg" ? "text-display-lg" : "text-display-md";
+
+  const start = parseEventDate(targetDate);
+  if (!start) {
+    return (
+      <span className={`font-display text-ufc-gray-1 leading-[0.9] ${stateSize}`}>
+        DATE TBA
+      </span>
+    );
+  }
+
+  const state = eventDayState(targetDate, now);
+  if (state === "today") {
+    return (
+      <span className={`font-display text-ufc-red leading-[0.9] ${stateSize}`}>
+        FIGHT NIGHT
+      </span>
+    );
+  }
+  if (state === "past") {
+    return (
+      <span className={`font-display text-ufc-gray-2 leading-[0.9] ${stateSize}`}>
+        COMPLETED
+      </span>
+    );
+  }
+
+  const diff = start.getTime() - now;
+  const days = Math.floor(diff / DAY);
+  const hours = Math.floor((diff % DAY) / HOUR);
 
   return (
     <span
       className={`font-display text-white leading-[0.9] tracking-tighter ${mainSize}`}
     >
-      {String(parts.d).padStart(2, "0")}
+      {String(days).padStart(2, "0")}
       <span className={`text-ufc-gray-2 ${unitSize}`}>D</span>{" "}
-      {String(parts.h).padStart(2, "0")}
+      {String(hours).padStart(2, "0")}
       <span className={`text-ufc-gray-2 ${unitSize}`}>H</span>
     </span>
   );

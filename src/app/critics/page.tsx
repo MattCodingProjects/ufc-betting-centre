@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import { formatEventDate } from "@/lib/dates";
 
 interface FightSummary {
   id: number;
@@ -26,13 +27,7 @@ interface EventOption {
 }
 
 function formatDate(d: string) {
-  return new Date(d)
-    .toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    })
-    .toUpperCase();
+  return formatEventDate(d);
 }
 
 export default function CriticsHubPage() {

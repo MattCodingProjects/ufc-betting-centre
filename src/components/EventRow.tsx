@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatEventDate } from "@/lib/dates";
 
 interface Props {
   index: number;
@@ -21,13 +22,7 @@ export default function EventRow({
   main_event,
   fight_count,
 }: Props) {
-  const dateLabel = new Date(date)
-    .toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    })
-    .toUpperCase();
+  const dateLabel = formatEventDate(date);
 
   return (
     <Link href={`/events/${id}`} className="block">

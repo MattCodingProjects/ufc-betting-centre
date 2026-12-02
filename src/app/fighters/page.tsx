@@ -6,6 +6,7 @@ import FighterPhoto from "@/components/FighterPhoto";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import { formatEventDate } from "@/lib/dates";
 
 interface FighterCard {
   id: number;
@@ -31,14 +32,7 @@ interface EventGroup {
 }
 
 function formatDate(d: string) {
-  return new Date(d)
-    .toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    })
-    .toUpperCase();
+  return formatEventDate(d, { year: true });
 }
 
 function FighterTile({ f }: { f: FighterCard }) {

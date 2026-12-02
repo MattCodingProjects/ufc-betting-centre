@@ -6,6 +6,7 @@ import Link from "next/link";
 import FightRow from "@/components/FightRow";
 import SectionRule from "@/components/SectionRule";
 import CountdownTimer from "@/components/CountdownTimer";
+import { eventDayState, formatEventDate } from "@/lib/dates";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -117,13 +118,9 @@ export default function FightCardPage() {
     return undefined;
   }
 
-  const dateLabel = new Date(event.date)
-    .toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    })
-    .toUpperCase();
+  const dateLabel = formatEventDate(event.date);
+  const countdownLabel =
+    eventDayState(event.date) === "upcoming" ? "COUNTDOWN" : "STATUS";
 
   return (
     <div>
@@ -145,7 +142,7 @@ export default function FightCardPage() {
           </h1>
         </div>
         <div className="sm:text-right">
-          <div className="font-mono text-label-sm text-ufc-gray-2">COUNTDOWN</div>
+          <div className="font-mono text-label-sm text-ufc-gray-2">{countdownLabel}</div>
           <div className="mt-1">
             <CountdownTimer targetDate={event.date} />
           </div>

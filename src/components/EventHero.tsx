@@ -1,6 +1,7 @@
 import Link from "next/link";
 import CountdownTimer from "./CountdownTimer";
 import FighterPhoto from "./FighterPhoto";
+import { eventDayState, formatEventDate } from "@/lib/dates";
 
 interface Props {
   id: number;
@@ -33,13 +34,9 @@ export default function EventHero({
   ai_pick_count = 0,
   recommended_bet_count = 0,
 }: Props) {
-  const dateLabel = new Date(date)
-    .toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    })
-    .toUpperCase();
+  const dateLabel = formatEventDate(date);
+  const countdownLabel =
+    eventDayState(date) === "upcoming" ? "COUNTDOWN" : "STATUS";
 
   return (
     <Link href={`/events/${id}`} className="block">
@@ -59,7 +56,7 @@ export default function EventHero({
           </div>
           {main_event && (
             <div className="font-body text-body text-ufc-gray-1 mt-2 leading-relaxed">
-              Main event —{" "}
+              Main event:{" "}
               <span className="text-white font-bold">{main_event}</span>
             </div>
           )}
@@ -106,7 +103,7 @@ export default function EventHero({
         {/* Right: countdown */}
         <div className="bg-ufc-darker p-6 flex flex-col justify-center">
           <div className="font-mono text-label-sm text-ufc-gold">
-            COUNTDOWN
+            {countdownLabel}
           </div>
           <div className="mt-2">
             <CountdownTimer targetDate={date} size="lg" />
