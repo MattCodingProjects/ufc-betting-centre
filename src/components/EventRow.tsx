@@ -30,7 +30,7 @@ export default function EventRow({
     .toUpperCase();
 
   return (
-    <Link href={`/events/${id}`}>
+    <Link href={`/events/${id}`} className="block">
       <div className="border border-ufc-border bg-ufc-dark mb-2 px-6 py-4 grid grid-cols-[auto_1fr_auto_auto] items-center gap-6 hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
         <span className="font-mono text-label-sm text-ufc-gray-2">
           {String(index).padStart(2, "0")}
