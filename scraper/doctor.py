@@ -641,7 +641,8 @@ def run_checks(client, event_url=None, past_event_url=None, athlete=None, db_pat
     past = (listing.get("past") or [None])[0] or recent_past_event_from_db(db_path)
     past_url = past_event_url or (past or {}).get("url")
     results = run("ufc_results", past_url) if past_url else skipped(
-        "ufc_results", "no past event in the listing or database; pass --past-event-url URL")
+        "ufc_results", "no past event in the listing or database; pass --past-event-url "
+        "https://www.ufc.com/event/<slug>")
     past_fights = (results or {}).get("fights") or []
 
     name = athlete or next((f["name_a"] for f in card_fights or past_fights), None)
