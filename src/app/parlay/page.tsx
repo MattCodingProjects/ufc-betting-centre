@@ -46,6 +46,8 @@ type LegStatus = "pending" | "won" | "lost" | "graded";
 
 const STORAGE_KEY = "ufc-bc-parlay";
 const RESULTS_POLL_MS = 20_000;
+// Matches the cap enforced by /api/parlay/results.
+const MAX_RESULT_IDS = 100;
 
 function legStatus(leg: Leg, result: FightResult | undefined): LegStatus {
   if (!result || result.status === "pending") return "pending";
@@ -141,13 +143,29 @@ export default function ParlayPage() {
     }
   }, [legs, loaded]);
 
+  // Distinct fight ids on the slip, as a stable key for the results poll.
+  const legFightIds = useMemo(
+    () =>
+      [...new Set(legs.map((l) => l.fightId))]
+        .filter((id) => Number.isInteger(id) && id > 0)
+        .sort((a, b) => a - b)
+        .slice(0, MAX_RESULT_IDS)
+        .join(","),
+    [legs]
+  );
+
   // Live-poll fight results so legs grade automatically as winners are recorded.
+  // Only the slip's own fights are requested, with no date window, so legs
+  // graded weeks ago keep their result.
   useEffect(() => {
+    if (!legFightIds) return;
     let cancelled = false;
 
     async function fetchResults() {
       try {
-        const r = await fetch("/api/parlay/results", { cache: "no-store" });
+        const r = await fetch(`/api/parlay/results?ids=${legFightIds}`, {
+          cache: "no-store",
+        });
         if (!r.ok) return;
         const data: FightResult[] = await r.json();
         if (!cancelled) setResults(data);
@@ -162,7 +180,7 @@ export default function ParlayPage() {
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+  }, [legFightIds]);
 
   const resultsByFight = useMemo(() => {
     const map = new Map<number, FightResult>();
