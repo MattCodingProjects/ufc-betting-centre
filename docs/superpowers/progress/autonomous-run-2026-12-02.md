@@ -14,8 +14,8 @@ and updates it before ending.
 ## Stages
 
 1. [x] Phase 5 of `docs/superpowers/plans/2026-05-07-ui-polish-pass.md` (Tasks 29 to 32 plus final wrap-up)
-2. [ ] Independent review of the polish pass, fix confirmed findings
-3. [ ] Checkpoint: commit, push, tag, write `docs/CHECKPOINT-2026-12-02.md`
+2. [x] Independent review of the polish pass, fix confirmed findings
+3. [x] Checkpoint: commit, push, tag, write `docs/CHECKPOINT-2026-12-02.md`
 4. [ ] Project review, feature expansion, scraper polish (iterative)
 
 ## Log
@@ -37,6 +37,10 @@ and updates it before ending.
 
   - Scraper fixes done (c417970..9e73ed7, 124 tests): per-fight social replacement, per-source critic replacement, run deadlines (SCRAPER_RUN_DEADLINE / AI_RUN_DEADLINE, 540 s), winner confidence >= 0.51, retry truncated bodies, re-check stat-less fighters after FIGHTER_RECHECK_DAYS, prune dropped fights, renamed events updated in place via new nullable `events.source_url` (added by guarded ALTER in `common.ensure_columns`).
     - Owner action: duplicate events created before this fix are not merged automatically; existing 0.50/0.50 AI rows are not rewritten (accuracy route fix covers them).
+
+  - UI fixes done (e10aadd..32a733a).
+- Stage 3: checkpoint written (`docs/CHECKPOINT-2026-12-02.md`), tagged `checkpoint-2026-12-02-polish`. tsc/lint/build/pytest all green.
+- Stage 4 starting from the planning agent's plan.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
