@@ -40,7 +40,8 @@ and updates it before ending.
 
   - UI fixes done (e10aadd..32a733a).
 - Stage 3: checkpoint written (`docs/CHECKPOINT-2026-12-02.md`), checkpoint commit `670d6b6` (tag push refused by proxy, tag is local only). tsc/lint/build/pytest all green.
-- Stage 4 starting from the planning agent's plan.
+- Stage 4 plan written: `docs/superpowers/plans/2026-12-02-feature-expansion.md` (3 iterations, batches of parallel agents with exclusive file ownership).
+- Batch 1 launched: 1A, 1B, 1C, 1D, 1E in parallel; 1F waits for 1D's migration runner.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
