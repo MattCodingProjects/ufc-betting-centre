@@ -202,3 +202,37 @@ export function assess(
   else if (s < 0.01) noBet = "STAKE TOO SMALL";
   return { pMarket, devigged, edge: e, ev: evValue, kellyFull: k, stake: noBet ? 0 : s, noBet };
 }
+
+/* Shapes returned by GET /api/odds?fightId= (shared by the route and the UI). */
+
+export type OddsMarket = "moneyline" | "method" | "rounds" | "other";
+export type OddsSource = "manual" | "betmma" | "demo";
+
+export interface OddsPoint {
+  id: number;
+  /** Decimal price. */
+  odds: number;
+  source: OddsSource;
+  book: string | null;
+  label: string;
+  /** ISO 8601 UTC. */
+  capturedAt: string;
+}
+
+export interface OddsLine {
+  market: OddsMarket;
+  label: string;
+  fighterId: number | null;
+  open: OddsPoint | null;
+  current: OddsPoint | null;
+  /** Oldest first. */
+  history: OddsPoint[];
+}
+
+export interface OddsResponse {
+  fightId: number;
+  /** Keyed by fighter id; both sides of the fight are always present. */
+  moneyline: Record<string, OddsLine>;
+  /** Keyed by selection ('bet:<normalized pick>'). */
+  bets: Record<string, OddsLine>;
+}
