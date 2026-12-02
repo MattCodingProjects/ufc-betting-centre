@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { BANKROLL_LIMITS, DEFAULT_BANKROLL, type BankrollPrefs } from "@/lib/useBankroll";
 import { formatMoney, kellyLabel, type OddsFormat } from "@/lib/odds";
 
@@ -19,15 +19,37 @@ const INPUT =
   "w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red";
 const LABEL = "block font-mono text-label-sm text-ufc-gray-2 mb-1";
 
-/** Inline editor for bankroll, Kelly fraction, stake cap and odds format. */
+/**
+ * Inline editor for bankroll, Kelly fraction, stake cap and odds format.
+ * Focus moves to the bankroll field on open; Escape, SAVE, CANCEL and RESET
+ * DEFAULTS close it and return focus to the control that opened it.
+ */
 export default function BankrollSettings({ settings, onSave, onReset, onClose }: Props) {
   const id = useId();
+  const openerRef = useRef<HTMLElement | null>(null);
   const [bankroll, setBankroll] = useState(String(settings.bankroll));
   const [kellyFraction, setKellyFraction] = useState(String(settings.kellyFraction));
   const [maxStake, setMaxStake] = useState(String(Number((settings.maxStakePct * 100).toFixed(2))));
   const [oddsFormat, setOddsFormat] = useState<OddsFormat>(settings.oddsFormat);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Remember the opener (the EDIT button), then focus the first field. Done
+  // here rather than with autoFocus, which would run before the opener is read.
+  // Read once: a Strict Mode effect re-run would otherwise see the field.
+  useEffect(() => {
+    if (!openerRef.current) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) openerRef.current = active;
+    }
+    document.getElementById(`${id}-bankroll`)?.focus();
+  }, [id]);
+
+  function close() {
+    const opener = openerRef.current;
+    onClose();
+    if (opener?.isConnected) opener.focus();
+  }
 
   const kellyOptions = KELLY_OPTIONS.includes(settings.kellyFraction)
     ? KELLY_OPTIONS
@@ -69,7 +91,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
       return;
     }
     if (onSave(next)) {
-      onClose();
+      close();
     } else {
       setSaveError("COULD NOT SAVE: BROWSER STORAGE IS UNAVAILABLE");
     }
@@ -77,7 +99,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
 
   function handleReset() {
     onReset();
-    onClose();
+    close();
   }
 
   return (
@@ -89,7 +111,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
-          onClose();
+          close();
         }
       }}
     >
@@ -103,7 +125,6 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
             type="text"
             inputMode="decimal"
             autoComplete="off"
-            autoFocus
             value={bankroll}
             onChange={(e) => setBankroll(e.target.value)}
             aria-invalid={errors.bankroll ? true : undefined}
@@ -192,7 +213,7 @@ export default function BankrollSettings({ settings, onSave, onReset, onClose }:
         </button>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           className="border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-4 py-2 transition-colors duration-fast ease-mech hover:text-white hover:border-white"
         >
           CANCEL

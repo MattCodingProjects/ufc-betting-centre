@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LogBetDialog, { LOG_BET_BUTTON } from "@/components/LogBetDialog";
 import OddsInput from "@/components/OddsInput";
 import { edgeTone, formatEdge, saveOdds, sourceLabel, StakeValue } from "@/components/ValuePanel";
@@ -94,10 +94,25 @@ function BetCard({
   const { settings } = useBankroll();
   const [entering, setEntering] = useState(false);
   const [logging, setLogging] = useState(false);
+  const priceTriggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const selection = normalizeSelection(bet.pick);
   const line = odds?.bets[selection] ?? null;
   const current = line?.current ?? null;
   const a = assess(bet.confidence, current?.odds ?? null, settings);
+
+  // The ADD / UPDATE PRICE button is replaced by the entry form; once the form
+  // closes (CANCEL, Escape or a save), focus goes back to the button.
+  useEffect(() => {
+    if (entering || !returnFocus.current) return;
+    returnFocus.current = false;
+    priceTriggerRef.current?.focus();
+  }, [entering]);
+
+  function stopEntering() {
+    returnFocus.current = true;
+    setEntering(false);
+  }
 
   return (
     <div
@@ -153,7 +168,15 @@ function BetCard({
 
             {!settled &&
               (entering ? (
-                <div className="mt-3">
+                <div
+                  className="mt-3"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      stopEntering();
+                    }
+                  }}
+                >
                   <OddsInput
                     label={current ? "UPDATE PRICE" : "ADD PRICE"}
                     subject={bet.pick}
@@ -167,7 +190,7 @@ function BetCard({
                         odds: decimal,
                       });
                       if (!err) {
-                        setEntering(false);
+                        stopEntering();
                         onOddsChanged();
                       }
                       return err;
@@ -175,7 +198,7 @@ function BetCard({
                   />
                   <button
                     type="button"
-                    onClick={() => setEntering(false)}
+                    onClick={stopEntering}
                     className="font-mono text-label-sm text-ufc-gray-1 underline underline-offset-2 hover:text-white"
                   >
                     CANCEL
@@ -184,6 +207,7 @@ function BetCard({
               ) : (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
+                    ref={priceTriggerRef}
                     type="button"
                     onClick={() => setEntering(true)}
                     className="border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-3 py-2 transition-colors duration-fast ease-mech hover:text-white hover:border-white"

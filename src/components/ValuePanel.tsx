@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import BankrollSettings from "@/components/BankrollSettings";
 import LineSparkline from "@/components/LineSparkline";
@@ -269,6 +269,7 @@ function SideCard({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [logging, setLogging] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const current = line?.current ?? null;
   const open = line?.open ?? null;
   const fmt = (d: number) => formatOdds(d, settings.oddsFormat);
@@ -281,8 +282,14 @@ function SideCard({
     setRemoveError(null);
     const err = await deleteOdds(current.id);
     setRemoving(false);
-    if (err) setRemoveError(err.toUpperCase());
-    else onChanged();
+    if (err) {
+      setRemoveError(err.toUpperCase());
+    } else {
+      // The REMOVE button goes away with the price: move focus to this
+      // side's line entry so it does not fall to the page.
+      cardRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      onChanged();
+    }
   }
 
   const history = line?.history ?? [];
@@ -294,7 +301,7 @@ function SideCard({
       : "NO PRICE YET";
 
   return (
-    <div className="border border-ufc-border p-4 min-w-0">
+    <div ref={cardRef} className="border border-ufc-border p-4 min-w-0">
       <div className="font-display text-display-sm text-white leading-none break-words">
         {side.name.toUpperCase()}
       </div>
