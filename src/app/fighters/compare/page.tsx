@@ -109,6 +109,17 @@ function FighterPicker({
   const [active, setActive] = useState(0);
   const [results, setResults] = useState<{ q: string; items: SearchOption[]; error: boolean } | null>(null);
   const query = text.trim();
+  // Announces a pick once the parent has loaded the chosen fighter's name.
+  const [awaitingPick, setAwaitingPick] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [prevCurrent, setPrevCurrent] = useState(current);
+  if (current !== prevCurrent) {
+    setPrevCurrent(current);
+    if (awaitingPick && current) {
+      setAwaitingPick(false);
+      setAnnouncement(`${current} selected as ${label.toLowerCase()}`);
+    }
+  }
 
   useEffect(() => {
     if (!query) return;
@@ -138,10 +149,17 @@ function FighterPicker({
   const expanded = open && query !== "";
   const activeIndex = Math.min(active, options.length - 1);
 
+  function close() {
+    setOpen(false);
+    setActive(0);
+  }
+
   function choose(option: SearchOption) {
+    setAwaitingPick(true);
+    setAnnouncement("");
     onSelect(option.id);
     setText("");
-    setOpen(false);
+    close();
   }
 
   let listStatus: string | null = null;
@@ -150,6 +168,12 @@ function FighterPicker({
     else if (results.error) listStatus = "SEARCH FAILED";
     else if (options.length === 0) listStatus = "NO FIGHTERS FOUND";
   }
+  // Screen reader status for the open list (with a result count), else the last pick.
+  const statusText = expanded
+    ? listStatus
+      ? listStatus.toLowerCase()
+      : `${options.length} ${options.length === 1 ? "fighter" : "fighters"} found`
+    : announcement;
 
   return (
     <div className="min-w-0">
@@ -173,15 +197,21 @@ function FighterPicker({
           maxLength={100}
           onChange={(e) => {
             setText(e.target.value);
+            setAnnouncement("");
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={close}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setOpen(true);
-              setActive(Math.min(activeIndex + 1, options.length - 1));
+              if (!expanded) {
+                // Reopening starts from the first option again.
+                setOpen(true);
+                setActive(0);
+              } else {
+                setActive(Math.min(activeIndex + 1, options.length - 1));
+              }
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActive(Math.max(activeIndex - 1, 0));
@@ -193,7 +223,7 @@ function FighterPicker({
             } else if (e.key === "Escape") {
               if (expanded) {
                 e.preventDefault();
-                setOpen(false);
+                close();
               } else {
                 setText("");
               }
@@ -201,40 +231,48 @@ function FighterPicker({
           }}
           className="w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold"
         />
-        <ul
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={`${label} results`}
+        <div
           hidden={!expanded}
-          className="absolute left-0 right-0 top-full z-20 max-h-80 overflow-y-auto border border-ufc-border bg-ufc-darker shadow-[0_12px_30px_rgba(0,0,0,0.6)]"
+          className="absolute left-0 right-0 top-full z-20 border border-ufc-border bg-ufc-darker shadow-[0_12px_30px_rgba(0,0,0,0.6)]"
         >
-          {options.map((o, i) => (
-            <li
-              key={o.id}
-              id={`${id}-opt-${i}`}
-              role="option"
-              aria-selected={i === activeIndex}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => choose(o)}
-              className={`cursor-pointer px-3 py-2 border-b border-ufc-border-soft last:border-b-0 ${
-                i === activeIndex ? "bg-ufc-dark text-ufc-red" : "text-white"
-              }`}
-            >
-              <div className="font-display text-display-sm uppercase break-words">{o.name}</div>
-              <div className="font-mono text-label-sm text-ufc-gray-2 uppercase mt-0.5">
-                {o.record}
-                {o.weight_class ? ` · ${o.weight_class}` : ""}
-                {o.nickname ? ` · "${o.nickname}"` : ""}
-              </div>
-            </li>
-          ))}
+          <ul
+            id={`${id}-list`}
+            role="listbox"
+            aria-label={`${label} results`}
+            className="max-h-80 overflow-y-auto"
+          >
+            {options.map((o, i) => (
+              <li
+                key={o.id}
+                id={`${id}-opt-${i}`}
+                role="option"
+                aria-selected={i === activeIndex}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => choose(o)}
+                className={`cursor-pointer px-3 py-2 border-b border-ufc-border-soft last:border-b-0 ${
+                  i === activeIndex ? "bg-ufc-dark text-ufc-red" : "text-white"
+                }`}
+              >
+                <div className="font-display text-display-sm uppercase break-words">{o.name}</div>
+                <div className="font-mono text-label-sm text-ufc-gray-2 uppercase mt-0.5">
+                  {o.record}
+                  {o.weight_class ? ` · ${o.weight_class}` : ""}
+                  {o.nickname ? ` · "${o.nickname}"` : ""}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {/* Visual copy; the status region below announces it. */}
           {listStatus && (
-            <li role="presentation" className="px-3 py-2 font-mono text-label-sm text-ufc-gray-2">
+            <div aria-hidden="true" className="px-3 py-2 font-mono text-label-sm text-ufc-gray-2">
               {listStatus}
-            </li>
+            </div>
           )}
-        </ul>
+        </div>
+        <div role="status" className="sr-only">
+          {statusText}
+        </div>
       </div>
       <div id={`${id}-current`} className="font-mono text-label-sm text-ufc-gray-1 uppercase mt-1 truncate">
         {current ? (
