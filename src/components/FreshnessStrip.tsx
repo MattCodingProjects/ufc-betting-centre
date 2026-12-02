@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
   SCRAPERS,
   SCRAPER_LABELS,
@@ -10,51 +10,27 @@ import {
   ageLabel,
   parseSqliteUtc,
   type ScraperStatus,
-  type StatusResponse,
 } from "@/lib/freshness";
+import {
+  getFreshnessServerSnapshot,
+  getFreshnessSnapshot,
+  subscribeFreshness,
+  type FreshnessData,
+} from "@/lib/freshnessStore";
 
-/** Window event the home page dispatches after a refresh run ends. */
-export const REFRESHED_EVENT = "ufc-bc:refreshed";
-
-const POLL_MS = 60_000;
-
-export interface FreshnessData {
-  status: StatusResponse | null;
-  error: boolean;
-}
+export { REFRESHED_EVENT, type FreshnessData } from "@/lib/freshnessStore";
 
 /**
- * Polls GET /api/status every 60 s and on the `ufc-bc:refreshed` window
- * event. Ages are measured against the server's `generated_at`, so a skewed
- * client clock does not change them.
+ * The latest GET /api/status payload. Every caller shares one poller (every
+ * 60 s and on the `ufc-bc:refreshed` window event, see
+ * src/lib/freshnessStore.ts), so the Navbar and the strip cost one request.
  */
 export function useFreshness(): FreshnessData {
-  const [data, setData] = useState<FreshnessData>({ status: null, error: false });
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const res = await fetch("/api/status", { cache: "no-store" });
-        if (!res.ok) throw new Error(`status API returned ${res.status}`);
-        const body = (await res.json()) as StatusResponse;
-        if (!cancelled) setData({ status: body, error: false });
-      } catch {
-        // Keep the last good payload on screen; flag the error.
-        if (!cancelled) setData((prev) => ({ status: prev.status, error: true }));
-      }
-    }
-    load();
-    const id = setInterval(load, POLL_MS);
-    window.addEventListener(REFRESHED_EVENT, load);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-      window.removeEventListener(REFRESHED_EVENT, load);
-    };
-  }, []);
-
-  return data;
+  return useSyncExternalStore(
+    subscribeFreshness,
+    getFreshnessSnapshot,
+    getFreshnessServerSnapshot
+  );
 }
 
 /** Age of a scraper's latest run relative to the payload time, e.g. "2H AGO". */

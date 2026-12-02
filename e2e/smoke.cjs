@@ -167,7 +167,36 @@ async function checkRefreshResetTimer(browser) {
   return problems;
 }
 
-const BEHAVIOUR_CHECKS = [{ name: "home refresh reset timer", run: checkRefreshResetTimer }];
+/**
+ * Home page: the Navbar and the FreshnessStrip share one /api/status poller,
+ * so loading the page requests it once, and the strip still fills in.
+ */
+async function checkSingleStatusPoll(browser) {
+  const context = await browser.newContext({ timezoneId: TIMEZONE, locale: "en-US" });
+  const tab = await context.newPage();
+  const problems = [];
+  let requests = 0;
+  tab.on("request", (req) => {
+    if (new URL(req.url()).pathname === "/api/status") requests += 1;
+  });
+  try {
+    await tab.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    await tab.waitForTimeout(1000);
+    if (requests !== 1) problems.push(`${requests} /api/status requests on one home page load (expected 1)`);
+    const chips = await tab.locator("[data-freshness-strip] [data-freshness]").count();
+    if (chips === 0) problems.push("freshness strip shows no scraper chips");
+  } catch (err) {
+    problems.push(`exception: ${String(err && err.message ? err.message : err).split("\n")[0]}`);
+  } finally {
+    await context.close();
+  }
+  return problems;
+}
+
+const BEHAVIOUR_CHECKS = [
+  { name: "home refresh reset timer", run: checkRefreshResetTimer },
+  { name: "home single /api/status poll", run: checkSingleStatusPoll },
+];
 
 async function main() {
   if (insideRepo(SHOT_DIR)) {
