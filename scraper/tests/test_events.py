@@ -1,10 +1,13 @@
+from datetime import date, datetime, timedelta, timezone
+
 import pytest
 
 import config
 import scrape_events as se
+from common import get_db
 from http_client import FetchError
 
-from conftest import FakeClient
+from conftest import FakeClient, days_from_today
 
 EVENT_URL = "https://www.ufc.com/event/ufc-999"
 FN_URL = "https://www.ufc.com/event/ufc-fight-night-test"
@@ -159,3 +162,176 @@ def test_every_card_failing_is_a_total_failure(db, fixture_text):
     routes[EVENT_URL] = FetchError(EVENT_URL, "HTTP 500", 500)
     stats = se.scrape_upcoming_events(db=db, client=FakeClient(routes))
     assert stats.finish(se.log) == 1
+
+
+# --- stale fights and renamed events -------------------------------------------
+
+
+def _ts(days):
+    """Unix timestamp at noon UTC `days` from today (parse_timestamp -> that date)."""
+    d = date.today() + timedelta(days=days)
+    return int(datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc).timestamp())
+
+
+def _listing(*events):
+    """events: (name, href, days_from_today)"""
+    cards = "".join(
+        f"""<article class="c-card-event--result">
+              <h3 class="c-card-event--result__headline"><a href="{href}">{name}</a></h3>
+              <div data-main-card-timestamp="{_ts(days)}"></div>
+              <div class="c-card-event--result__location">Somewhere</div>
+            </article>"""
+        for name, href, days in events
+    )
+    return f"<html><body>{cards}</body></html>"
+
+
+def _card(*pairs):
+    """pairs: (name_a, name_b) or (name_a, name_b, winner) in page order."""
+    out = []
+    for p in pairs:
+        a, b, win = (p + (None,))[:3]
+        out.append(f"""<div class="c-listing-fight">
+          <div class="c-listing-fight__corner-body--blue">
+            <div class="c-listing-fight__corner-name">{a}</div>
+            {'<div class="c-listing-fight__outcome--win">Win</div>' if win == 'a' else ''}
+          </div>
+          <div class="c-listing-fight__corner-body--red">
+            <div class="c-listing-fight__corner-name">{b}</div>
+          </div></div>""")
+    return "<html><body>" + "".join(out) + "</body></html>"
+
+
+def _run(db, listing, cards):
+    routes = {config.UFC_EVENTS_URL: listing}
+    routes.update(cards)
+    return se.scrape_upcoming_events(db=db, client=FakeClient(routes))
+
+
+def _fights(db, event_id):
+    return sorted(
+        f"{a} vs {b}" for a, b in db.execute(
+            """SELECT fa.name, fb.name FROM fights f
+               JOIN fighters fa ON fa.id = f.fighter_a_id
+               JOIN fighters fb ON fb.id = f.fighter_b_id
+               WHERE f.event_id = ?""", (event_id,))
+    )
+
+
+def _add_dependents(db, fight_id):
+    fa = db.execute("SELECT fighter_a_id FROM fights WHERE id = ?", (fight_id,)).fetchone()[0]
+    db.execute("INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id) "
+               "VALUES (?, 'ai', 'Claude AI', ?)", (fight_id, fa))
+    db.execute("INSERT INTO recommended_bets (fight_id, bet_type, pick, reasoning) "
+               "VALUES (?, 'moneyline', 'x', 'y')", (fight_id,))
+    db.execute("INSERT INTO social_posts (fight_id, platform, author, content, url, posted_at) "
+               "VALUES (?, 'reddit', 'a', 'c', 'https://r/x', '2030-01-01')", (fight_id,))
+
+
+def _fight_id(db, name_a):
+    return db.execute(
+        "SELECT f.id FROM fights f JOIN fighters fa ON fa.id = f.fighter_a_id WHERE fa.name = ?",
+        (name_a,)).fetchone()[0]
+
+
+URL = "https://www.ufc.com/event/ufc-fight-night-test"
+
+
+def test_fights_dropped_from_the_card_are_removed_unless_they_have_a_winner(db):
+    listing = _listing(("UFC 999", URL, 10))
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"),
+                                  ("E Eps", "F Phi"), ("G Gam", "H Eta"))})
+    eid = db.execute("SELECT id FROM events").fetchone()[0]
+    stale = _fight_id(db, "C Gamma")
+    _add_dependents(db, stale)
+    # A fight with a recorded result is history and is never removed.
+    db.execute("UPDATE fights SET winner_id = fighter_a_id WHERE id = ?", (_fight_id(db, "E Eps"),))
+
+    # C Gamma's opponent is replaced; E Eps vs F Phi disappears from the page.
+    stats = _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "Z Zeta"),
+                                          ("G Gam", "H Eta"))})
+    assert stats.finish(se.log) == 0
+    assert _fights(db, eid) == ["A Alpha vs B Beta", "C Gamma vs Z Zeta",
+                                "E Eps vs F Phi", "G Gam vs H Eta"]
+    for table in ("predictions", "recommended_bets", "social_posts"):
+        assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE fight_id = ?",
+                          (stale,)).fetchone()[0] == 0
+
+
+def test_no_pruning_when_the_card_is_empty_failed_or_mostly_gone(db):
+    listing = _listing(("UFC 999", URL, 10))
+    full = _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"), ("E Eps", "F Phi"))
+    _run(db, listing, {URL: full})
+    eid = db.execute("SELECT id FROM events").fetchone()[0]
+    before = _fights(db, eid)
+    _run(db, listing, {URL: "<html><body>maintenance</body></html>"})  # parsed 0 fights
+    _run(db, listing, {URL: FetchError(URL, "HTTP 503", 503)})
+    # Only one of three fights parsed: more likely a markup problem than a
+    # card change, so nothing is deleted.
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"))})
+    assert _fights(db, eid) == before
+
+
+def test_renamed_event_with_the_same_url_is_updated_in_place(db):
+    card = _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"))
+    _run(db, _listing(("UFC Fight Night: Alpha vs Beta", URL, 10)), {URL: card})
+    eid = db.execute("SELECT id FROM events").fetchone()[0]
+    _add_dependents(db, _fight_id(db, "C Gamma"))
+
+    # Beta withdraws: UFC.com renames the event; the URL stays.
+    stats = _run(db, _listing(("UFC Fight Night: Alpha vs Zeta", URL, 10)),
+                 {URL: _card(("A Alpha", "Z Zeta"), ("C Gamma", "D Delta"))})
+    assert stats.finish(se.log) == 0
+    rows = db.execute("SELECT id, name, source_url FROM events").fetchall()
+    assert [tuple(r) for r in rows] == [(eid, "UFC Fight Night: Alpha vs Zeta", URL)]
+    assert _fights(db, eid) == ["A Alpha vs Z Zeta", "C Gamma vs D Delta"]
+    # Data attached to unchanged fights survives the rename.
+    assert db.execute("SELECT COUNT(*) FROM predictions").fetchone()[0] == 1
+
+
+def test_renamed_legacy_event_without_url_is_matched_by_date_and_card(db):
+    # Row written before source_url existed: same date, shares bouts.
+    eid = db.execute("INSERT INTO events (name, date, location) VALUES (?, ?, '')",
+                     ("UFC Fight Night: Alpha vs Beta", days_from_today(10))).lastrowid
+    for a, b in (("A Alpha", "B Beta"), ("C Gamma", "D Delta")):
+        se.upsert_fight(db, eid, {"name_a": a, "name_b": b, "weight_class": "",
+                                  "card_position": "main", "bout_order": 1, "winner": None})
+    # Unrelated demo-style event on the same date with no shared bouts.
+    other = db.execute("INSERT INTO events (name, date, location) VALUES (?, ?, '')",
+                       ("Demo Night", days_from_today(10))).lastrowid
+    se.upsert_fight(db, other, {"name_a": "Q Demo", "name_b": "R Demo", "weight_class": "",
+                                "card_position": "main", "bout_order": 1, "winner": None})
+
+    _run(db, _listing(("UFC Fight Night: Alpha vs Zeta", URL, 10)),
+         {URL: _card(("A Alpha", "Z Zeta"), ("C Gamma", "D Delta"))})
+    rows = {r[0]: (r[1], r[2]) for r in db.execute("SELECT id, name, source_url FROM events")}
+    assert rows == {eid: ("UFC Fight Night: Alpha vs Zeta", URL), other: ("Demo Night", None)}
+    assert _fights(db, eid) == ["A Alpha vs Z Zeta", "C Gamma vs D Delta"]
+
+
+def test_new_event_on_another_date_is_inserted(db):
+    _run(db, _listing(("UFC Fight Night: Alpha vs Beta", URL, 10)),
+         {URL: _card(("A Alpha", "B Beta"))})
+    url2 = "https://www.ufc.com/event/ufc-fight-night-later"
+    _run(db, _listing(("UFC Fight Night: Alpha vs Beta", URL, 10),
+                      ("UFC Fight Night: Alpha vs Beta 2", url2, 40)),
+         {URL: _card(("A Alpha", "B Beta")), url2: _card(("A Alpha", "B Beta"))})
+    assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 2
+
+
+def test_source_url_column_is_added_to_an_old_database(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    with open(config.SCHEMA_PATH, encoding="utf-8") as f:
+        conn.executescript(f.read())
+    conn.execute("INSERT INTO events (name, date) VALUES ('Old', '2030-01-01')")
+    conn.commit()
+    conn.close()
+    for _ in range(2):  # idempotent
+        db = get_db(str(path))
+        cols = [r["name"] for r in db.execute("PRAGMA table_info(events)")]
+        assert cols.count("source_url") == 1
+        assert db.execute("SELECT source_url FROM events").fetchone()[0] is None
+        db.close()
