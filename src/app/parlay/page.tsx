@@ -61,7 +61,7 @@ const GRADE_BORDER_CLASS: Record<LegGrade, string> = {
 
 const GRADE_BADGE: Record<LegGrade, { label: string; cls: string }> = {
   WON: { label: "WON", cls: "bg-green-500 text-black" },
-  LOST: { label: "LOST", cls: "bg-ufc-red text-white" },
+  LOST: { label: "LOST", cls: "bg-ufc-red-deep text-white" },
   VOID: { label: "VOID", cls: "bg-ufc-gray-2 text-black" },
   MANUAL: { label: "GRADE IT", cls: "bg-ufc-gold text-black" },
   PENDING: { label: "PENDING", cls: "text-ufc-gray-2" },
@@ -567,7 +567,7 @@ export default function ParlayPage() {
                 onClick={addLeg}
                 disabled={!selectedFight || !selectedMarketId}
                 aria-describedby={addError ? `${formId}-add-error` : undefined}
-                className="bg-ufc-red text-white px-5 py-2.5 font-mono text-label-md font-bold disabled:opacity-50 hover:bg-red-700 transition-colors"
+                className="bg-ufc-red-deep text-white px-5 py-2.5 font-mono text-label-md font-bold disabled:opacity-50 hover:bg-red-800 transition-colors"
               >
                 ADD →
               </button>
@@ -677,7 +677,7 @@ export default function ParlayPage() {
                             leg.manual === v
                               ? v === "won"
                                 ? "border-green-500 bg-green-500 text-black"
-                                : "border-ufc-red bg-ufc-red text-white"
+                                : "border-ufc-red-deep bg-ufc-red-deep text-white"
                               : "border-ufc-border text-ufc-gray-1 hover:text-white hover:border-white"
                           }`}
                         >
