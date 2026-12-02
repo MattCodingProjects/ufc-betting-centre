@@ -119,7 +119,7 @@ def sqlite_utc_now():
 
 
 RUN_STATUSES = ("success", "partial", "failed", "skipped")
-RUN_ORIGINS = ("script", "refresh", "demo")
+RUN_ORIGINS = ("script", "refresh", "schedule", "demo")
 # Prefix of the machine-readable line finish() prints last on stdout. The
 # refresh route (src/app/api/refresh/route.ts) reads it to report each step's
 # run status; see src/lib/freshness.ts parseRunResult().

@@ -43,6 +43,8 @@ next-env.d.ts
 database/*.db
 database/*.db-shm
 database/*.db-wal
+database/*.refresh.lock
+database/run_all.log
 scraper/__pycache__/
 scraper/venv/
 .superpowers/

@@ -1,0 +1,11 @@
+{
+  "about": "The refresh pipeline, in order. Read by src/app/api/refresh/route.ts (the app's Refresh button) and scraper/run_all.py (scheduled runs), so both run the same steps.",
+  "step_timeout_seconds": 600,
+  "steps": [
+    { "key": "events", "name": "Scraping events", "script": "scrape_events.py" },
+    { "key": "fighters", "name": "Scraping fighter stats", "script": "scrape_fighters.py" },
+    { "key": "social", "name": "Fetching social posts", "script": "scrape_social.py" },
+    { "key": "critics", "name": "Scraping critic picks", "script": "scrape_critics.py" },
+    { "key": "analyze", "name": "Generating AI analysis", "script": "analyze.py" }
+  ]
+}
