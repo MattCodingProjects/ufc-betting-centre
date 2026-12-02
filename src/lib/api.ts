@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { unstable_rethrow } from "next/navigation";
 
 /**
  * Shared helpers for route handlers: id and query validation, JSON
@@ -272,4 +273,34 @@ export function requireSameOrigin(request: Request): NextResponse | null {
 
   if (request.headers.get("sec-fetch-site") === "cross-site") return forbidden();
   return null;
+}
+
+/** Body of the 500 response withErrorHandling sends; never the error itself. */
+export const INTERNAL_ERROR_MESSAGE = "Internal error";
+
+/**
+ * Wraps a route handler so an unexpected exception becomes a 500
+ * `{ error: "Internal error" }` response (never cached) instead of Next's
+ * default error page. The error and its stack go to the server log with
+ * `label` (e.g. "GET /api/events"); the client sees neither.
+ *
+ * Errors Next.js uses for control flow (notFound(), redirect(), request-time
+ * API bailouts) are rethrown so Next can handle them.
+ *
+ *   async function getEvents(request: Request) { ... }
+ *   export const GET = withErrorHandling("GET /api/events", getEvents);
+ */
+export function withErrorHandling<Args extends unknown[]>(
+  label: string,
+  handler: (...args: Args) => Response | Promise<Response>
+): (...args: Args) => Promise<Response> {
+  return async (...args: Args) => {
+    try {
+      return await handler(...args);
+    } catch (err) {
+      unstable_rethrow(err);
+      console.error(`[API] ${label} failed:`, err);
+      return jsonError(500, INTERNAL_ERROR_MESSAGE);
+    }
+  };
 }

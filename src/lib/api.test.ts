@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { notFound } from "next/navigation";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   allowedHostnames,
   enumParam,
@@ -9,6 +10,7 @@ import {
   parseId,
   readJsonBody,
   requireSameOrigin,
+  withErrorHandling,
 } from "./api";
 
 async function bodyOf(res: Response) {
@@ -247,5 +249,58 @@ describe("requireSameOrigin", () => {
       expect(res?.status).toBe(403);
       expect(await res!.json()).toEqual({ error: "Cross-origin request refused" });
     }
+  });
+});
+
+describe("withErrorHandling", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("passes the handler's arguments and response through", async () => {
+    const handler = withErrorHandling("GET /test", async (request: Request, ctx: { params: Promise<{ id: string }> }) =>
+      jsonOk({ url: request.url, id: (await ctx.params).id })
+    );
+    const res = await handler(new Request("http://localhost:3000/x"), { params: Promise.resolve({ id: "7" }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ url: "http://localhost:3000/x", id: "7" });
+  });
+
+  it("keeps a handler's own error responses", async () => {
+    const res = await withErrorHandling("GET /test", () => jsonError(404, "Event not found"))();
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Event not found" });
+  });
+
+  it.each([
+    ["an async throw", async () => {
+      throw new Error("SQLITE_ERROR: no such table: secret_table");
+    }],
+    ["a sync throw", () => {
+      throw new TypeError("Cannot read properties of undefined");
+    }],
+    ["a thrown non-Error", () => {
+      throw "boom";
+    }],
+  ])("turns %s into a 500 { error } without details", async (_name, fn) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await withErrorHandling("GET /api/test", fn)();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-type")).toMatch(/application\/json/);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: "Internal error" });
+    expect(text).not.toMatch(/SQLITE|secret_table|TypeError|boom|at /);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0][0])).toContain("GET /api/test");
+  });
+
+  it("rethrows Next.js control-flow errors such as notFound()", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const handler = withErrorHandling("GET /test", () => {
+      notFound();
+    });
+    await expect(handler()).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_/) });
+    expect(log).not.toHaveBeenCalled();
   });
 });
