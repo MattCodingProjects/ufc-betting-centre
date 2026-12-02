@@ -50,7 +50,7 @@ export default function EventHero({
             <span className="bg-ufc-red text-white px-3 py-1 font-mono text-label-sm font-bold">
               NEXT
             </span>
-            <span className="font-mono text-[11px] text-ufc-gray-2">
+            <span className="font-mono text-label-sm text-ufc-gray-2">
               {dateLabel} · {(venue || location).toUpperCase()}
             </span>
           </div>
@@ -111,7 +111,7 @@ export default function EventHero({
           <div className="mt-2">
             <CountdownTimer targetDate={date} size="lg" />
           </div>
-          <div className="font-mono text-[11px] text-ufc-gray-2 mt-3">
+          <div className="font-mono text-label-sm text-ufc-gray-2 mt-3">
             → ENTER FIGHT CARD
           </div>
         </div>

@@ -198,7 +198,7 @@ export default function EventsPage() {
           <div className="font-mono text-label-sm text-ufc-gray-2 mt-0">
             [ INDEX ]
           </div>
-          <h1 className="font-display text-display-xl text-white mt-1">
+          <h1 className="font-display text-display-lg text-white mt-1">
             UPCOMING EVENTS
           </h1>
         </div>

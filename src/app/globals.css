@@ -70,7 +70,7 @@
     @apply text-right text-white;
   }
   .stat-row > .stat-label {
-    @apply text-center text-ufc-gray-2 text-[10px] tracking-[2px];
+    @apply text-center text-ufc-gray-2 text-label-sm;
   }
   .stat-row > .stat-b {
     @apply text-left text-white;

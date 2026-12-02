@@ -277,7 +277,7 @@ export default function ParlayPage() {
         <div className="text-label-sm font-mono text-ufc-gray-2">
           [ TOOL ]
         </div>
-        <h1 className="font-display text-5xl text-white leading-[0.95] tracking-wide mt-1">
+        <h1 className="font-display text-display-lg text-white mt-1">
           PARLAY BUILDER
         </h1>
       </div>

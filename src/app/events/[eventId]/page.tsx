@@ -140,9 +140,9 @@ export default function FightCardPage() {
             {dateLabel} ·{" "}
             {(event.venue || event.location).toUpperCase()}
           </div>
-          <div className="font-display text-display-xl text-white mt-1.5">
+          <h1 className="font-display text-display-lg text-white mt-1.5">
             {event.name}
-          </div>
+          </h1>
         </div>
         <div className="sm:text-right">
           <div className="font-mono text-label-sm text-ufc-gray-2">COUNTDOWN</div>

@@ -138,7 +138,7 @@ export default function CriticsHubPage() {
           <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
             [ CONSENSUS ]
           </div>
-          <h1 className="font-display text-display-xl text-white leading-[0.95] tracking-wide mt-1">
+          <h1 className="font-display text-display-lg text-white mt-1">
             CRITICS HUB
           </h1>
         </div>
@@ -162,7 +162,7 @@ export default function CriticsHubPage() {
                 }`}
               >
                 <div className="font-bold">{ev.name.toUpperCase()}</div>
-                <div className="text-[9px] opacity-80">
+                <div className="text-label-sm opacity-80">
                   {formatDate(ev.date)}
                 </div>
               </button>

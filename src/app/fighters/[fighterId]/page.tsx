@@ -141,7 +141,7 @@ export default function FighterProfilePage() {
           )}
         </div>
         <div>
-          <h1 className="font-display text-display-md text-white">{fighter.name}</h1>
+          <h1 className="font-display text-display-lg text-white">{fighter.name}</h1>
           {fighter.nickname && (
             <p className="text-body-sm text-ufc-gray-1">&quot;{fighter.nickname}&quot;</p>
           )}

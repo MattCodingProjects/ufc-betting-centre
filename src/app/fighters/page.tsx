@@ -114,7 +114,7 @@ export default function FightersIndexPage() {
           <div className="font-mono text-label-sm text-ufc-gray-2">
             [ ROSTER ]
           </div>
-          <h1 className="font-display text-display-xl text-white mt-1">
+          <h1 className="font-display text-display-lg text-white mt-1">
             FIGHTERS
           </h1>
         </div>
