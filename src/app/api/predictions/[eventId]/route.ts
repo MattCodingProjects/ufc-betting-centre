@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { idParam, jsonError, jsonOk } from "@/lib/api";
+import { idParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { eventIsPastSql } from "@/lib/eventDates";
 
 /**
@@ -20,7 +20,7 @@ interface EventMeta {
   isPast: boolean;
 }
 
-export async function GET(
+async function getEventPredictions(
   _request: Request,
   { params }: { params: Promise<{ eventId: string }> }
 ) {
@@ -75,3 +75,5 @@ export async function GET(
 
   return jsonOk({ event, fights, predictions, critics });
 }
+
+export const GET = withErrorHandling("GET /api/predictions/[eventId]", getEventPredictions);

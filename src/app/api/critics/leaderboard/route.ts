@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { intParam, jsonError, jsonOk } from "@/lib/api";
+import { intParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { AI_PICK_CTE } from "@/lib/accuracy";
 
 /**
@@ -178,7 +178,7 @@ function buildRow(
   };
 }
 
-export async function GET(request: Request) {
+async function getLeaderboard(request: Request) {
   const minPicks = intParam(request, "minPicks", { defaultValue: 3, min: 1, max: 1000 });
   if (!minPicks.ok) return minPicks.response;
 
@@ -294,3 +294,5 @@ export async function GET(request: Request) {
   };
   return jsonOk(body);
 }
+
+export const GET = withErrorHandling("GET /api/critics/leaderboard", getLeaderboard);

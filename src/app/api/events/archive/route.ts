@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { intParam, jsonOk } from "@/lib/api";
+import { intParam, jsonOk, withErrorHandling } from "@/lib/api";
 import { AI_PICK_CTE } from "@/lib/accuracy";
 import { EVENT_IS_PAST } from "@/lib/eventDates";
 
@@ -72,7 +72,7 @@ export interface ArchiveResponse {
 
 const PAST = EVENT_IS_PAST;
 
-export async function GET(request: Request) {
+async function getArchive(request: Request) {
   const limit = intParam(request, "limit", {
     defaultValue: ARCHIVE_DEFAULT_LIMIT,
     min: 1,
@@ -167,3 +167,5 @@ export async function GET(request: Request) {
   };
   return jsonOk(body);
 }
+
+export const GET = withErrorHandling("GET /api/events/archive", getArchive);

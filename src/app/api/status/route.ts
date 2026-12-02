@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { jsonOk } from "@/lib/api";
+import { jsonOk, withErrorHandling } from "@/lib/api";
 import {
   SCRAPERS,
   SCRAPER_LABELS,
@@ -63,7 +63,7 @@ function toSummary(row: RunRow | undefined): RunSummary | null {
  * (success or partial), the newest stored row per scraper and staleness
  * against STALE_AFTER_HOURS. All timestamps are ISO 8601 UTC.
  */
-export async function GET() {
+async function getStatus() {
   const db = getDb();
   const now = new Date();
 
@@ -108,3 +108,5 @@ export async function GET() {
   };
   return jsonOk(body);
 }
+
+export const GET = withErrorHandling("GET /api/status", getStatus);

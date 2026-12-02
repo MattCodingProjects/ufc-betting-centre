@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { idParam, jsonError, jsonOk, readJsonBody, requireSameOrigin } from "@/lib/api";
+import { idParam, jsonError, jsonOk, readJsonBody, requireSameOrigin, withErrorHandling } from "@/lib/api";
 import {
   MAX_DECIMAL,
   MIN_DECIMAL,
@@ -73,7 +73,7 @@ function getFight(fightId: number): FightIds | undefined {
     .get(fightId) as FightIds | undefined;
 }
 
-export async function GET(request: Request) {
+async function getOdds(request: Request) {
   const fightIdParam = idParam(new URL(request.url).searchParams.get("fightId"), "fightId");
   if (!fightIdParam.ok) return fightIdParam.response;
   const fightId = fightIdParam.value;
@@ -151,7 +151,7 @@ function positiveInt(v: unknown): number | null {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
 }
 
-export async function POST(request: Request) {
+async function postOdds(request: Request) {
   const refused = requireSameOrigin(request);
   if (refused) return refused;
 
@@ -256,7 +256,7 @@ export async function POST(request: Request) {
   );
 }
 
-export async function DELETE(request: Request) {
+async function deleteOdds(request: Request) {
   const refused = requireSameOrigin(request);
   if (refused) return refused;
 
@@ -273,3 +273,7 @@ export async function DELETE(request: Request) {
   db.prepare("DELETE FROM odds_snapshots WHERE id = ? AND source = 'manual'").run(row.id);
   return jsonOk({ deleted: row.id });
 }
+
+export const GET = withErrorHandling("GET /api/odds", getOdds);
+export const POST = withErrorHandling("POST /api/odds", postOdds);
+export const DELETE = withErrorHandling("DELETE /api/odds", deleteOdds);

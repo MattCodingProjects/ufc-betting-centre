@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { enumParam, jsonOk } from "@/lib/api";
+import { enumParam, jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import {
   AI_PICK_CTE,
@@ -254,7 +254,7 @@ function detail(picks: Pick[], summary: AccuracySummary): AccuracyDetail {
   };
 }
 
-export async function GET(request: NextRequest) {
+async function getAccuracy(request: NextRequest) {
   const detailParam = enumParam(request, "detail", ["0", "1", "false", "true"] as const, {
     defaultValue: "0",
   });
@@ -290,3 +290,5 @@ export async function GET(request: NextRequest) {
 
   return jsonOk(wantDetail ? detail(picks, summary) : summary);
 }
+
+export const GET = withErrorHandling("GET /api/accuracy", getAccuracy);
