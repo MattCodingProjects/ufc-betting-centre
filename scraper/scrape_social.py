@@ -1,9 +1,11 @@
 """Fetch Reddit posts about the fights of the next upcoming event.
 
 Writes social_posts. Event-wide prediction threads go to the main event fight;
-per-fight searches cover the top five fights by bout order. Existing posts for
-the event are replaced only when at least one search succeeded, so a Reddit
-outage does not wipe what is already there.
+per-fight searches cover the top five fights by bout order. A fight's posts
+are replaced only when every search for that fight succeeded (for the main
+event that includes the event-level searches); a fight with a failed search,
+or with no search at all, keeps its existing posts, so a full or partial
+Reddit outage (e.g. rate limiting part way through) never wipes them.
 """
 
 import logging
@@ -139,7 +141,11 @@ def next_event_fights(db):
 
 
 def replace_posts(db, fight_ids, posts_by_fight):
-    """Replace social posts for the given fights. Returns rows inserted."""
+    """Replace social posts for the given fights in one transaction.
+
+    Only the fights in fight_ids are touched; posts_by_fight should hold rows
+    for those fights only. Returns rows inserted.
+    """
     inserted = 0
     with atomic(db):
         for fight_id in fight_ids:
@@ -165,13 +171,14 @@ def replace_posts(db, fight_ids, posts_by_fight):
 
 
 def _search(client, stats, subreddit, query, limit):
+    """Run one search. Returns (posts, ok)."""
     try:
         posts = reddit_search(client, subreddit, query, limit=limit)
     except SearchFailed:
         stats.record("failed")
-        return []
+        return [], False
     stats.record("unchanged")  # one successful search
-    return posts
+    return posts, True
 
 
 def scrape_social_posts(db=None, client=None):
@@ -191,12 +198,19 @@ def scrape_social_posts(db=None, client=None):
             return stats
 
         posts_by_fight = {f["id"]: [] for f in fights}
+        # fight id -> True while every search made for it succeeded. Fights
+        # never searched are absent and keep their posts.
+        all_ok = {}
+
+        def searched(fight_id, ok):
+            all_ok[fight_id] = all_ok.get(fight_id, True) and ok
 
         # Event-level prediction threads (e.g. "UFC 328 predictions") -> main event.
         if event_name:
             main_fight_id = fights[0]["id"]
             for query in (f"{event_name} predictions", f"{event_name} picks"):
-                posts = _search(client, searches, "MMA", query, limit=5)
+                posts, ok = _search(client, searches, "MMA", query, limit=5)
+                searched(main_fight_id, ok)
                 posts_by_fight[main_fight_id] += select_posts(posts, limit=3)
 
         # Per-fight searches for the top of the card.
@@ -207,10 +221,12 @@ def scrape_social_posts(db=None, client=None):
                 continue
             log.info("Searching: %s vs %s", fight["fighter_a"], fight["fighter_b"])
             query = f"{name_a} {name_b} prediction OR picks OR breakdown OR odds"
-            posts = _search(client, searches, "MMA", query, limit=8)
+            posts, ok = _search(client, searches, "MMA", query, limit=8)
+            searched(fight["id"], ok)
             posts_by_fight[fight["id"]] += select_posts(posts, limit=3)
 
-            posts = _search(client, searches, "MMAbetting", f"{name_a} {name_b}", limit=5)
+            posts, ok = _search(client, searches, "MMAbetting", f"{name_a} {name_b}", limit=5)
+            searched(fight["id"], ok)
             posts_by_fight[fight["id"]] += select_posts(posts, limit=2, require_relevant=False)
 
         stats.notes.append(searches.summary())
@@ -219,8 +235,18 @@ def scrape_social_posts(db=None, client=None):
             stats.fatal = True
             return stats
 
+        refresh = [fid for fid, ok in all_ok.items() if ok]
+        kept = [fid for fid, ok in all_ok.items() if not ok]
+        if kept:
+            log.warning(
+                "A search failed for %d fight(s); keeping their existing posts (fight ids %s)",
+                len(kept), kept,
+            )
+            stats.notes.append(f"kept previous posts for {len(kept)} fight(s) after failed searches")
         try:
-            stats.inserted = replace_posts(db, [f["id"] for f in fights], posts_by_fight)
+            stats.inserted = replace_posts(
+                db, refresh, {fid: posts_by_fight[fid] for fid in refresh}
+            )
         except Exception:
             log.exception("Failed to save social posts")
             stats.fatal = True

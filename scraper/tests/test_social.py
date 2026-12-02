@@ -91,10 +91,58 @@ def test_total_outage_keeps_existing_posts_and_fails(db):
     assert db.execute("SELECT COUNT(*) FROM social_posts").fetchone()[0] == 1
 
 
-def test_partial_outage_still_succeeds(db, fixture_text):
-    _seed(db)
-    down = FetchError("u", "HTTP 503", 503)
-    client = FakeClient({MMA: fixture_text("reddit_search.json"), BETTING: down})
+def _add_post(db, fight_id, url):
+    db.execute(
+        """INSERT INTO social_posts (fight_id, platform, author, content, url, posted_at)
+           VALUES (?, 'reddit', 'old', 'old post', ?, '2029-01-01')""",
+        (fight_id, url),
+    )
+
+
+def _posts(db, fight_id):
+    return sorted(r[0] for r in db.execute(
+        "SELECT url FROM social_posts WHERE fight_id = ?", (fight_id,)))
+
+
+def test_partial_outage_refreshes_only_fights_whose_searches_all_succeeded(db, fixture_text):
+    main, prelim = _seed(db)
+    _add_post(db, main, "https://www.reddit.com/old-main")
+    _add_post(db, prelim, "https://www.reddit.com/old-prelim")
+    listing = fixture_text("reddit_search.json")
+
+    def mma(url, params):
+        # Searches about the prelim fight fail; the event-level and main
+        # event searches succeed.
+        if "Dunmore" in params["q"]:
+            raise FetchError(url, "HTTP 503", 503)
+        return listing
+
+    client = FakeClient({MMA: mma, BETTING: listing})
     stats = ss.scrape_social_posts(db=db, client=client)
     assert stats.finish(ss.log) == 0
-    assert db.execute("SELECT COUNT(*) FROM social_posts").fetchone()[0] > 0
+    # The main event was refreshed: old post replaced by the fresh ones.
+    new_main = _posts(db, main)
+    assert "https://www.reddit.com/old-main" not in new_main and len(new_main) == 3
+    # The prelim's search failed, so its existing post is kept untouched.
+    assert _posts(db, prelim) == ["https://www.reddit.com/old-prelim"]
+
+
+def test_rate_limit_after_event_searches_keeps_every_fights_posts(db, fixture_text):
+    """Reddit starts answering 429 after the two event-level searches (the
+    breaker then opens): the main event's own searches failed too, so no
+    fight may lose its posts."""
+    main, prelim = _seed(db)
+    _add_post(db, main, "https://www.reddit.com/old-main")
+    _add_post(db, prelim, "https://www.reddit.com/old-prelim")
+    listing = fixture_text("reddit_search.json")
+    calls = {"n": 0}
+
+    def flaky(url, params):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            return listing
+        raise FetchError(url, "HTTP 429", 429)
+
+    ss.scrape_social_posts(db=db, client=FakeClient({MMA: flaky, BETTING: flaky}))
+    assert _posts(db, main) == ["https://www.reddit.com/old-main"]
+    assert _posts(db, prelim) == ["https://www.reddit.com/old-prelim"]
