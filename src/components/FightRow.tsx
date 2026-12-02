@@ -28,6 +28,45 @@ interface Props {
   winnerSide?: "a" | "b" | null;
   resultLabel?: string | null;
   aiCorrect?: boolean | null;
+  /**
+   * Model edge (fraction, 0.06 is +6 points) of the best positive side and
+   * which side it is on, for upcoming fights. Without it, or for a fight with
+   * a result, no EDGE chip is shown.
+   */
+  edge?: number | null;
+  edgeSide?: "a" | "b" | null;
+}
+
+/** Edge in whole points, truncated toward zero so the label never crosses the 2-point tone threshold; under 1 point keeps one decimal. */
+export function formatEdgeChip(edge: number): string {
+  const pts = edge * 100;
+  const abs = Math.abs(pts) + 1e-7;
+  const text = abs < 1 ? (Math.trunc(abs * 10) / 10).toFixed(1) : String(Math.trunc(abs));
+  if (text === "0.0") return "0";
+  return `${pts < 0 ? "-" : "+"}${text}`;
+}
+
+/** Chip colours: teal at +2 points or more, red at -2 or less, gray between. */
+export function edgeChipTone(edge: number): string {
+  if (edge >= 0.02 - 1e-9) return "text-ufc-teal border-ufc-teal";
+  if (edge <= -0.02 + 1e-9) return "text-ufc-red border-ufc-red";
+  return "text-ufc-gray-1 border-ufc-border";
+}
+
+/**
+ * Inline (not inline-block) on purpose: its border and padding do not change
+ * the height of the line it sits on, so the row keeps its upcoming layout.
+ */
+function EdgeChip({ edge, name }: { edge: number; name: string }) {
+  return (
+    <span
+      data-testid="edge-chip"
+      className={`font-mono text-label-sm font-bold border px-1 whitespace-nowrap ${edgeChipTone(edge)}`}
+    >
+      EDGE {formatEdgeChip(edge)}
+      <span className="sr-only"> points of model edge on {name}</span>
+    </span>
+  );
 }
 
 function WinChip({ size }: { size: "sm" | "md" }) {
@@ -56,6 +95,50 @@ function AiResult({ correct }: { correct: boolean }) {
   );
 }
 
+/** Compact upcoming names; with an edge, the EDGE chip goes on a line below. */
+function UpcomingNames({
+  aName,
+  bName,
+  aFavored,
+  edge,
+  edgeName,
+}: {
+  aName: string;
+  bName: string;
+  aFavored: boolean | null;
+  edge: number | null;
+  edgeName: string;
+}) {
+  const names = (
+    <div className="flex items-center gap-3">
+      <span
+        className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
+      >
+        {aName.toUpperCase()}
+      </span>
+      <span className="font-mono text-label-sm text-ufc-red">VS</span>
+      <span
+        className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
+      >
+        {bName.toUpperCase()}
+      </span>
+    </div>
+  );
+  if (edge === null) return names;
+  // No min-w-0 here: like the bare names block, the wrapper keeps the names'
+  // min-content width so they never run into the percentage column.
+  const surname = edgeName.trim().split(/\s+/).pop() ?? edgeName;
+  return (
+    <div>
+      {names}
+      <div className="font-mono text-label-sm text-ufc-gray-2 mt-1 flex flex-wrap items-center gap-x-2">
+        <EdgeChip edge={edge} name={edgeName} />
+        <span aria-hidden="true">{surname.toUpperCase()}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function FightRow({
   id,
   eventId,
@@ -76,6 +159,8 @@ export default function FightRow({
   winnerSide = null,
   resultLabel = null,
   aiCorrect = null,
+  edge = null,
+  edgeSide = null,
 }: Props) {
   const probA = fighterAProbability
     ? Math.round(fighterAProbability * 100)
@@ -89,6 +174,8 @@ export default function FightRow({
   const bWon = winnerSide === "b";
   const aLost = bWon;
   const bLost = aWon;
+  const edgeOn = !hasResult && edge !== null && Number.isFinite(edge) ? edgeSide : null;
+  const edgeName = edgeOn === "a" ? fighterAName : fighterBName;
 
   if (variant === "compact") {
     const showProb = aFavored === null ? null : aFavored ? probA : probB;
@@ -128,19 +215,13 @@ export default function FightRow({
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-3">
-              <span
-                className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
-              >
-                {fighterAName.toUpperCase()}
-              </span>
-              <span className="font-mono text-label-sm text-ufc-red">VS</span>
-              <span
-                className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
-              >
-                {fighterBName.toUpperCase()}
-              </span>
-            </div>
+            <UpcomingNames
+              aName={fighterAName}
+              bName={fighterBName}
+              aFavored={aFavored}
+              edge={edgeOn ? (edge as number) : null}
+              edgeName={edgeName}
+            />
           )}
           <span className="hidden sm:inline font-mono text-label-sm text-ufc-gray-2">
             {weightClass.toUpperCase()}
@@ -173,6 +254,12 @@ export default function FightRow({
                 {contextLabel
                   ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
                   : weightClass.toUpperCase()}
+                {edgeOn === "a" && (
+                  <>
+                    {" "}
+                    <EdgeChip edge={edge as number} name={fighterAName} />
+                  </>
+                )}
               </div>
               <div
                 className={`font-display text-display-md leading-[0.95] mt-1.5 ${aLost ? "text-ufc-gray-2" : "text-white"}`}
@@ -225,7 +312,7 @@ export default function FightRow({
             </div>
             <div className="text-right">
               <div className="font-mono text-label-sm text-ufc-gray-2">
-                &nbsp;
+                {edgeOn === "b" ? <EdgeChip edge={edge as number} name={fighterBName} /> : <>&nbsp;</>}
               </div>
               <div
                 className={`font-display text-display-md leading-[0.95] mt-1.5 ${bLost ? "text-ufc-gray-2" : "text-white"}`}
