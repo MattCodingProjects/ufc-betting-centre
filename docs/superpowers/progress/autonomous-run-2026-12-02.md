@@ -83,3 +83,6 @@ and updates it before ending.
 5. Reddit authors rendered `r/<user>` instead of `u/<user>`: `src/components/SocialFeed.tsx:35`.
 6. Past events show "COUNTDOWN LIVE" forever: `src/components/CountdownTimer.tsx:20`.
 7. Fighter "Recent Fights" mixes upcoming bouts and shows no results: `src/app/api/fighters/[fighterId]/route.ts:29`.
+- Batch 3 review fixes DONE (1ab4ef1..cfda9cd): inverses only for single-condition picks, value board counts each moneyline once (event 1 now 14 spots), Object.hasOwn for sort, distance only at final scheduled bell (scheduledRounds: 5 for title or main event else 3), void part of combined pick = MANUAL, parlay letter folding, conflict model uses scheduled rounds. vitest 531, smoke 41/41.
+  - Owner decisions: combined pick with a void part is MANUAL even if another part clearly lost (books differ); conflict model ignores technical decisions (errs on blocking).
+- Iteration 4 next: 4A bet ledger (plan 3D) and a read-only accessibility audit (axe) in parallel.
