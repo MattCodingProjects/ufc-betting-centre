@@ -72,7 +72,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     Draw voids them; method legs win only when that fighter wins by that
     method (a Draw or a DQ loses); rounds legs compare the elapsed time with
     N.5 rounds and Over wins at exactly the line (a stoppage at 2:30 of round
-    3 is Over 2.5); "goes the distance" means a decision or a draw; combined
+    3 is Over 2.5); "goes the distance" means a decision or a draw at 5:00 of
+    the final scheduled round (five rounds for title bouts and main events,
+    else three), so a technical decision does not go the distance; combined
     picks need every part to win. A No Contest voids every leg on the fight,
     and void legs drop out of the price. A leg the grader cannot settle (an
     unrecognised pick, a result without round or time) is MANUAL: you mark it

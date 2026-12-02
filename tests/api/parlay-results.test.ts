@@ -30,7 +30,26 @@ describe("GET /api/parlay/results", () => {
       resultRound: 3,
       resultTime: "4:25",
       status: "final",
+      scheduledRounds: 5,
     });
+  });
+
+  it("schedules five rounds for title bouts and main events, three otherwise", async () => {
+    const body = (await get("?ids=1,2,13,14,31,32,41,42")).body as FightResult[];
+    const rounds = Object.fromEntries(body.map((r) => [r.fightId, r.scheduledRounds]));
+    // 1: title bout and main event; 13 and 31: main events; 41: title bout.
+    expect(rounds).toEqual({ 1: 5, 2: 3, 13: 5, 14: 3, 31: 5, 32: 3, 41: 5, 42: 3 });
+
+    // A title bout lower on the card is still five rounds.
+    const db = new Database(dbFile());
+    try {
+      db.prepare("UPDATE fights SET weight_class = 'Bantamweight Title Bout' WHERE id = 42").run();
+      const again = (await get("?ids=42")).body as FightResult[];
+      expect(again[0].scheduledRounds).toBe(5);
+    } finally {
+      db.prepare("UPDATE fights SET weight_class = 'Bantamweight Bout' WHERE id = 42").run();
+      db.close();
+    }
   });
 
   it("reports upcoming fights as pending", async () => {

@@ -16,8 +16,11 @@
  *   Over wins when elapsed >= the line (a fight stopped exactly at 2:30 of
  *   round 3 has completed 2.5 rounds, so Over 2.5 wins), Under otherwise.
  * - Distance ("Fight goes the distance" / "does not go the distance"): the
- *   fight went the distance when the result is a Decision (or a Draw, which
- *   is scored by the judges).
+ *   fight went the distance when the result is a Decision or a Draw that
+ *   ended at 5:00 of the final scheduled round (`scheduledRounds`: 5 for
+ *   title bouts and main events, else 3; when it is unknown, round 3 or 5).
+ *   A technical decision or technical draw before then did not go the
+ *   distance. A decision without round and clock is MANUAL.
  * - Combined picks ("X ML + Over 1.5 rounds"): every part must win; a lost
  *   part loses the pick, a void part voids it.
  * - Anything else, or a final result missing the data a rule needs, is
@@ -43,6 +46,24 @@ export interface FightSides {
   fighterAName: string;
   fighterBId: number;
   fighterBName: string;
+  /**
+   * Scheduled length in rounds (3, or 5 for title bouts and main events),
+   * when known. See scheduledRoundsSql().
+   */
+  scheduledRounds?: number | null;
+}
+
+/**
+ * SQL expression for a fight's scheduled rounds, `fight` being the alias of
+ * the fights table: 5 for a title bout (weight_class contains "Title") or
+ * the main event (the highest bout_order of its event), else 3.
+ */
+export function scheduledRoundsSql(fight = "f"): string {
+  return `(CASE
+    WHEN ${fight}.weight_class LIKE '%title%' THEN 5
+    WHEN ${fight}.bout_order > 0 AND ${fight}.bout_order =
+      (SELECT MAX(sr.bout_order) FROM fights sr WHERE sr.event_id = ${fight}.event_id) THEN 5
+    ELSE 3 END)`;
 }
 
 /** What identifies a pick: the options market id and/or its label. */
@@ -269,6 +290,20 @@ export function resultMethodKey(method: string | null | undefined): PickMethod |
 export const ROUND_SECONDS = 300;
 
 /**
+ * True when a fight that ended at this round and clock went the full
+ * scheduled length: 5:00 of the final scheduled round, or of round 3 or 5
+ * when the schedule is unknown.
+ */
+function endedAtFinalBell(r: FightResult): boolean | null {
+  const elapsed = elapsedSeconds(r.resultRound, r.resultTime);
+  if (elapsed === null) return null;
+  if (elapsed % ROUND_SECONDS !== 0 || elapsed === 0) return false;
+  const round = elapsed / ROUND_SECONDS;
+  const scheduled = r.scheduledRounds === 3 || r.scheduledRounds === 5 ? r.scheduledRounds : null;
+  return scheduled === null ? round === 3 || round === 5 : round === scheduled;
+}
+
+/**
  * Elapsed fight time in seconds: `(round - 1) * 300 + m:ss`. Null unless
  * the round is 1 to 5 and the clock is m:ss within one five-minute round.
  */
@@ -310,7 +345,10 @@ function gradeParsed(pick: ParsedPick, r: FightResult): LegGrade {
     }
     case "distance": {
       if (!r.resultMethod) return "MANUAL";
-      const went = kind === "draw" || resultMethodKey(r.resultMethod) === "Decision";
+      const scored = kind === "draw" || resultMethodKey(r.resultMethod) === "Decision";
+      if (!scored) return pick.goes ? "LOST" : "WON";
+      const went = endedAtFinalBell(r);
+      if (went === null) return "MANUAL";
       return went === pick.goes ? "WON" : "LOST";
     }
     case "all": {
