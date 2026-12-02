@@ -17,9 +17,14 @@
  *   round 3 has completed 2.5 rounds, so Over 2.5 wins), Under otherwise.
  * - Distance ("Fight goes the distance" / "does not go the distance"): the
  *   fight went the distance when the result is a Decision or a Draw that
- *   ended at 5:00 of the final scheduled round (`scheduledRounds`: 5 for
- *   title bouts and main events, else 3; when it is unknown, round 3 or 5).
- *   A technical decision or technical draw before then did not go the
+ *   ended at 5:00 of round 3 or round 5, whatever the card position. It did
+ *   not when the method or detail says technical (a technical decision or
+ *   technical draw), or when the clock stopped anywhere else. The scheduled
+ *   length is only a hint for an unmarked technical result: a title bout
+ *   (`titleBout`, from the weight class) is five rounds for sure, so a
+ *   decision at 5:00 of round 3 of one is MANUAL. A main event is only
+ *   inferred to be five rounds from its bout order (a co-main promoted when
+ *   the main event falls off is three), so its round 3 decision went the
  *   distance. A decision without round and clock is MANUAL.
  * - Combined picks ("X ML + Over 1.5 rounds"): every part must win; a lost
  *   part loses the pick. A void part (a Draw on the moneyline part) makes
@@ -51,9 +56,15 @@ export interface FightSides {
   fighterBName: string;
   /**
    * Scheduled length in rounds (3, or 5 for title bouts and main events),
-   * when known. See scheduledRoundsSql().
+   * when known. See scheduledRoundsSql(). For a non-title bout this is
+   * inferred from the bout order, so it is a hint, not a fact.
    */
   scheduledRounds?: number | null;
+  /**
+   * True for a title bout (the weight class says so), which is scheduled
+   * for five rounds for sure. See titleBoutSql().
+   */
+  titleBout?: boolean | null;
 }
 
 /**
@@ -67,6 +78,14 @@ export function scheduledRoundsSql(fight = "f"): string {
     WHEN ${fight}.bout_order > 0 AND ${fight}.bout_order =
       (SELECT MAX(sr.bout_order) FROM fights sr WHERE sr.event_id = ${fight}.event_id) THEN 5
     ELSE 3 END)`;
+}
+
+/**
+ * SQL expression that is 1 for a title bout (weight_class contains "Title")
+ * and 0 otherwise, `fight` being the alias of the fights table.
+ */
+export function titleBoutSql(fight = "f"): string {
+  return `(CASE WHEN ${fight}.weight_class LIKE '%title%' THEN 1 ELSE 0 END)`;
 }
 
 /** What identifies a pick: the options market id and/or its label. */
@@ -256,6 +275,8 @@ export interface ParlayFight extends FightSides {
   boutOrder: number;
   /** 5 for title bouts and main events, else 3. */
   scheduledRounds: number;
+  /** True when the weight class names a title bout. */
+  titleBout: boolean;
   markets: ParlayMarket[];
 }
 
@@ -268,6 +289,8 @@ export interface FightResult extends FightSides {
   resultMethod: string | null;
   resultRound: number | null;
   resultTime: string | null;
+  /** The method's detail as scraped ("Unanimous", "Technical Unanimous"), when known. */
+  resultDetail?: string | null;
   status: "pending" | "final";
 }
 
@@ -293,18 +316,26 @@ export function resultMethodKey(method: string | null | undefined): PickMethod |
 
 export const ROUND_SECONDS = 300;
 
+/** True when the method or its detail names a technical decision or draw. */
+export function isTechnicalResult(method: string | null | undefined, detail?: string | null): boolean {
+  return /\btechnical\b/i.test(method ?? "") || /\btechnical\b/i.test(detail ?? "");
+}
+
 /**
- * True when a fight that ended at this round and clock went the full
- * scheduled length: 5:00 of the final scheduled round, or of round 3 or 5
- * when the schedule is unknown.
+ * Whether a Decision or Draw went the distance (rules at the top of this
+ * file): true at 5:00 of round 3 or 5, false when technical or stopped
+ * anywhere else, null (MANUAL) without a clock or for a title bout scored
+ * at 5:00 of round 3.
  */
-function endedAtFinalBell(r: FightResult): boolean | null {
+function wentTheDistance(r: FightResult): boolean | null {
   const elapsed = elapsedSeconds(r.resultRound, r.resultTime);
   if (elapsed === null) return null;
-  if (elapsed % ROUND_SECONDS !== 0 || elapsed === 0) return false;
+  if (isTechnicalResult(r.resultMethod, r.resultDetail)) return false;
+  if (elapsed % ROUND_SECONDS !== 0) return false;
   const round = elapsed / ROUND_SECONDS;
-  const scheduled = r.scheduledRounds === 3 || r.scheduledRounds === 5 ? r.scheduledRounds : null;
-  return scheduled === null ? round === 3 || round === 5 : round === scheduled;
+  if (round !== 3 && round !== 5) return false;
+  if (round === 3 && r.titleBout === true) return null;
+  return true;
 }
 
 /**
@@ -351,7 +382,7 @@ function gradeParsed(pick: ParsedPick, r: FightResult): LegGrade {
       if (!r.resultMethod) return "MANUAL";
       const scored = kind === "draw" || resultMethodKey(r.resultMethod) === "Decision";
       if (!scored) return pick.goes ? "LOST" : "WON";
-      const went = endedAtFinalBell(r);
+      const went = wentTheDistance(r);
       if (went === null) return "MANUAL";
       return went === pick.goes ? "WON" : "LOST";
     }
@@ -394,14 +425,18 @@ interface Outcome {
  * Every distinguishable way a fight with a winner can end: either corner,
  * a finish in any half round of the scheduled rounds (lines are at N.5
  * rounds, so one midpoint per 150 s slot separates them all) or a decision
- * at the final bell. `sides.scheduledRounds` is 3 or 5; when it is unknown
- * the fight is modelled as up to five rounds with a decision after three or
- * five.
+ * that goes the distance. A title bout runs five rounds with its decision
+ * after five (one after three is MANUAL, so no leg can win on it); a bout
+ * scheduled for three runs three. Otherwise, a main event (five rounds only
+ * inferred from its bout order) or an unknown schedule, the fight is
+ * modelled as up to five rounds with a decision after three or five, as the
+ * grader accepts both.
  */
 function outcomes(sides: FightSides): Outcome[] {
-  const scheduled = sides.scheduledRounds === 3 || sides.scheduledRounds === 5 ? sides.scheduledRounds : null;
-  const rounds = scheduled ?? 5;
-  const decisions = scheduled === null ? [3, 5] : [scheduled];
+  const title = sides.titleBout === true;
+  const three = !title && sides.scheduledRounds === 3;
+  const rounds = three ? 3 : 5;
+  const decisions = title ? [5] : three ? [3] : [3, 5];
   const list: Outcome[] = [];
   for (const winner of [sides.fighterAId, sides.fighterBId]) {
     for (let slot = 0; slot < rounds * 2; slot++) {
@@ -449,7 +484,8 @@ export type Conflict =
  * only market ids and inverse labels are compared. With
  * `sides.scheduledRounds` the outcomes stop at the scheduled length, so
  * "Over 3.5 rounds" cannot go with "goes the distance" on a three round
- * bout.
+ * bout; "Under 4.5 rounds" cannot go with it on a title bout, but can on a
+ * main event, whose three round decision also goes the distance.
  */
 export function findConflicts(
   slip: ConflictLeg[],

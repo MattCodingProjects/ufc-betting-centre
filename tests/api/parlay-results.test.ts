@@ -29,8 +29,10 @@ describe("GET /api/parlay/results", () => {
       resultMethod: "Submission",
       resultRound: 3,
       resultTime: "4:25",
+      resultDetail: "Rear-naked choke",
       status: "final",
       scheduledRounds: 5,
+      titleBout: false,
     });
   });
 
@@ -39,6 +41,8 @@ describe("GET /api/parlay/results", () => {
     const rounds = Object.fromEntries(body.map((r) => [r.fightId, r.scheduledRounds]));
     // 1: title bout and main event; 13 and 31: main events; 41: title bout.
     expect(rounds).toEqual({ 1: 5, 2: 3, 13: 5, 14: 3, 31: 5, 32: 3, 41: 5, 42: 3 });
+    const titles = Object.fromEntries(body.map((r) => [r.fightId, r.titleBout]));
+    expect(titles).toMatchObject({ 13: false, 31: false, 41: true, 42: false });
 
     // A title bout lower on the card is still five rounds.
     const db = new Database(dbFile());
@@ -46,6 +50,7 @@ describe("GET /api/parlay/results", () => {
       db.prepare("UPDATE fights SET weight_class = 'Bantamweight Title Bout' WHERE id = 42").run();
       const again = (await get("?ids=42")).body as FightResult[];
       expect(again[0].scheduledRounds).toBe(5);
+      expect(again[0].titleBout).toBe(true);
     } finally {
       db.prepare("UPDATE fights SET weight_class = 'Bantamweight Bout' WHERE id = 42").run();
       db.close();

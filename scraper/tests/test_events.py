@@ -360,6 +360,11 @@ def test_source_url_column_is_added_to_an_old_database(tmp_path):
         ("DQ", ("DQ", None)),
         ("Disqualification - Illegal Knee", ("DQ", "Illegal Knee")),
         ("Draw", ("Draw", None)),
+        # A technical result keeps the word for the bet grader.
+        ("Technical Decision - Unanimous", ("Decision", "Technical Unanimous")),
+        ("Technical Decision", ("Decision", "Technical")),
+        ("Technical Draw", ("Draw", "Technical")),
+        ("Technical Draw - Majority", ("Draw", "Technical Majority")),
         ("No Contest - Overturned", ("No Contest", "Overturned")),
         ("Overturned", ("No Contest", None)),
         ("Could Not Continue", (None, "Could Not Continue")),

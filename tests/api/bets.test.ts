@@ -305,6 +305,42 @@ describe("auto-settlement on GET /api/bets", () => {
     expect(res.body.status).toBe("open");
     expect(res.body.legs[0].status).toBe("manual");
   });
+
+  it("grades a promoted three round co-main decided at 5:00 of round 3 as going the distance", async () => {
+    // Event 4: fight 31 is the main event (bout_order 10), fight 32 a non-title
+    // co-main. The main event falls off the card, so the co-main tops it and
+    // is inferred to be five rounds, but it was scheduled for three.
+    const before = query<{ bout_order: number; result_method: string; result_round: number; result_time: string }>(
+      "SELECT bout_order, result_method, result_round, result_time FROM fights WHERE id = 32"
+    )[0];
+    exec("UPDATE fights SET bout_order = 99, result_method = 'Decision', result_round = 3, result_time = '5:00' WHERE id = 32");
+    try {
+      const goes = await create({ stake: 10, legs: [{ fightId: 32, selection: "Fight goes the distance", odds: 1.8 }] });
+      expect(goes.body).toMatchObject({ status: "won", payout: 18 });
+      const not = await create({ stake: 10, legs: [{ fightId: 32, selection: "Fight does not go the distance", odds: 2 }] });
+      expect(not.body).toMatchObject({ status: "lost", payout: 0 });
+
+      // A title bout cannot be decided after three rounds without a technical
+      // result, so the same clock there is GRADE IT.
+      exec("UPDATE fights SET weight_class = 'Light Heavyweight Title Bout' WHERE id = 32");
+      const title = await create({ stake: 10, legs: [{ fightId: 32, selection: "Fight goes the distance", odds: 1.8 }] });
+      expect(title.body.status).toBe("open");
+      expect(title.body.legs[0].status).toBe("manual");
+
+      // A technical decision (kept in the detail) did not go the distance.
+      exec("UPDATE fights SET weight_class = 'Light Heavyweight Bout', result_detail = 'Technical Unanimous' WHERE id = 32");
+      const tech = await create({ stake: 10, legs: [{ fightId: 32, selection: "Fight goes the distance", odds: 1.8 }] });
+      expect(tech.body).toMatchObject({ status: "lost", payout: 0 });
+    } finally {
+      exec(
+        "UPDATE fights SET bout_order = ?, result_method = ?, result_round = ?, result_time = ?, result_detail = 'Armbar', weight_class = 'Light Heavyweight Bout' WHERE id = 32",
+        before.bout_order,
+        before.result_method,
+        before.result_round,
+        before.result_time
+      );
+    }
+  });
 });
 
 describe("closing line value", () => {

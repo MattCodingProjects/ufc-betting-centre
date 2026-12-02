@@ -66,7 +66,11 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   - **Blocked legs**: a leg already on the slip, or one that cannot win
     together with a leg on it (both moneyline sides, a pick and its inverse,
     "A by KO/TKO" with "B to win", "Over 3.5 rounds" with "goes the
-    distance" on a three round bout), is refused when you add it.
+    distance" on a three round bout, "Under 4.5 rounds" with it on a title
+    bout), is refused when you add it. A main event is only taken to be
+    five rounds from its card position, so legs that both win on a decision
+    after three rounds (such as "Under 4.5 rounds" and "goes the distance")
+    stay allowed there.
   - **Correlated legs**: two legs on the same fight are flagged and Kelly is
     off for the slip, because multiplying their probabilities is wrong.
   - **Grading** once a fight is final: moneyline legs win or lose, and a
@@ -74,8 +78,12 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     method (a Draw or a DQ loses); rounds legs compare the elapsed time with
     N.5 rounds and Over wins at exactly the line (a stoppage at 2:30 of round
     3 is Over 2.5); "goes the distance" means a decision or a draw at 5:00 of
-    the final scheduled round (five rounds for title bouts and main events,
-    else three), so a technical decision does not go the distance; combined
+    round 3 or round 5, whatever the card position (a co-main promoted when
+    the main event falls off is still three rounds). A technical decision or
+    technical draw (the method or its detail says so) does not go the
+    distance, nor does a decision at any other clock; a title bout decided
+    at 5:00 of round 3 must have been technical without saying so, and is
+    MANUAL; combined
     picks need every part to win, and one with a void part (a Draw on its
     moneyline part) is MANUAL, since books settle those differently. A No
     Contest voids every leg on the fight, and void legs drop out of the

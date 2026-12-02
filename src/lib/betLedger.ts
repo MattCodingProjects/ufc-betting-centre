@@ -31,7 +31,7 @@ import {
 } from "./bets";
 import { EVENT_START_OFFSET } from "./eventDates";
 import { MAX_DECIMAL, MIN_DECIMAL, normalizeSelection, parseOddsInput } from "./odds";
-import { gradeLeg, resultKind, scheduledRoundsSql, type FightResult } from "./parlay";
+import { gradeLeg, resultKind, scheduledRoundsSql, titleBoutSql, type FightResult } from "./parlay";
 
 /* ---------- settlement ---------- */
 
@@ -52,7 +52,9 @@ interface GradeRow {
   result_method: string | null;
   result_round: number | null;
   result_time: string | null;
+  result_detail: string | null;
   scheduled_rounds: number | null;
+  title_bout: number | null;
 }
 
 /** The fight result a leg is graded against, or null when the fight is gone. */
@@ -67,10 +69,12 @@ function resultOf(r: GradeRow): FightResult | null {
     fighterBId: r.fighter_b_id,
     fighterBName: r.fighter_b_name ?? "",
     scheduledRounds: r.scheduled_rounds,
+    titleBout: r.title_bout === null ? null : r.title_bout === 1,
     winnerId: r.winner_id,
     resultMethod: final ? r.result_method : null,
     resultRound: final ? r.result_round : null,
     resultTime: final ? r.result_time : null,
+    resultDetail: final ? r.result_detail : null,
     status: final ? "final" : "pending",
   };
 }
@@ -108,8 +112,9 @@ export function refreshOpenBets(db: Database.Database, betId?: number): number {
       `SELECT l.id AS leg_id, l.bet_id, b.stake, l.status AS leg_status, l.selection, l.label,
          l.odds_decimal, f.id AS fight_id, f.fighter_a_id, fa.name AS fighter_a_name,
          f.fighter_b_id, fb.name AS fighter_b_name, f.winner_id, f.result_method,
-         f.result_round, f.result_time,
-         CASE WHEN f.id IS NULL THEN NULL ELSE ${scheduledRoundsSql("f")} END AS scheduled_rounds
+         f.result_round, f.result_time, f.result_detail,
+         CASE WHEN f.id IS NULL THEN NULL ELSE ${scheduledRoundsSql("f")} END AS scheduled_rounds,
+         CASE WHEN f.id IS NULL THEN NULL ELSE ${titleBoutSql("f")} END AS title_bout
        FROM bet_legs l
        JOIN bets b ON b.id = l.bet_id
        LEFT JOIN fights f ON f.id = l.fight_id

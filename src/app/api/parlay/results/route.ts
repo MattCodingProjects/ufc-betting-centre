@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { jsonError, jsonOk, parseId, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
-import { scheduledRoundsSql, type FightResult } from "@/lib/parlay";
+import { scheduledRoundsSql, titleBoutSql, type FightResult } from "@/lib/parlay";
 
 interface FightResultRow {
   id: number;
@@ -13,7 +13,9 @@ interface FightResultRow {
   result_method: string | null;
   result_round: number | null;
   result_time: string | null;
+  result_detail: string | null;
   scheduled_rounds: number;
+  title_bout: number;
 }
 
 // Upper bound on fight ids per request; keeps the IN (...) list small.
@@ -40,8 +42,9 @@ function parseIds(raw: string | null): number[] | string | null {
 
 const SELECT = `SELECT f.id, f.fighter_a_id, fa.name AS fighter_a_name,
          f.fighter_b_id, fb.name AS fighter_b_name, f.winner_id,
-         f.result_method, f.result_round, f.result_time,
-         ${scheduledRoundsSql("f")} AS scheduled_rounds
+         f.result_method, f.result_round, f.result_time, f.result_detail,
+         ${scheduledRoundsSql("f")} AS scheduled_rounds,
+         ${titleBoutSql("f")} AS title_bout
        FROM fights f
        JOIN fighters fa ON fa.id = f.fighter_a_id
        JOIN fighters fb ON fb.id = f.fighter_b_id`;
@@ -52,8 +55,10 @@ const SELECT = `SELECT f.id, f.fighter_a_id, fa.name AS fighter_a_name,
  * Result of each requested fight (no date window). Without `ids`, fights of
  * events from the last week. A fight is `final` once it has a winner, or a
  * Draw or No Contest result; the parlay page grades legs from the winner,
- * method, round and clock (see src/lib/parlay.ts). `scheduledRounds` is 5
- * for title bouts and main events (highest bout_order of the event), else 3.
+ * method, round, clock and detail (see src/lib/parlay.ts). `scheduledRounds`
+ * is 5 for title bouts and main events (highest bout_order of the event),
+ * else 3; `titleBout` is true when the weight class names a title bout.
+ * `resultDetail` is the method detail ("Unanimous", "Technical Unanimous").
  */
 async function getParlayResults(request: NextRequest) {
   const parsed = parseIds(request.nextUrl.searchParams.get("ids"));
@@ -90,8 +95,10 @@ async function getParlayResults(request: NextRequest) {
       resultMethod: final ? r.result_method : null,
       resultRound: final ? r.result_round : null,
       resultTime: final ? r.result_time : null,
+      resultDetail: final ? r.result_detail : null,
       status: final ? "final" : "pending",
       scheduledRounds: r.scheduled_rounds,
+      titleBout: r.title_bout === 1,
     };
   });
 

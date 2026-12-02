@@ -7,6 +7,7 @@ import {
   parsePick,
   scheduledRoundsSql,
   selectionKey,
+  titleBoutSql,
   type FightSides,
   type ParlayFight,
   type ParlayMarket,
@@ -26,6 +27,7 @@ interface FightRow {
   card_position: string;
   bout_order: number;
   scheduled_rounds: number;
+  title_bout: number;
   fighter_a_prob: number | null;
   fighter_b_prob: number | null;
 }
@@ -61,7 +63,8 @@ function toIso(sqliteUtc: string): string {
  * picks (never of combined or method picks). Each market carries
  * its odds selection key and the latest recorded price for it (latest by
  * captured_at, then id). Each fight carries `scheduledRounds` (5 for
- * title bouts and main events, else 3) for the slip's conflict check.
+ * title bouts and main events, else 3) and `titleBout` for the slip's
+ * conflict check.
  * Fights without markets are left out.
  */
 async function getParlayOptions() {
@@ -73,6 +76,7 @@ async function getParlayOptions() {
         f.id as fight_id, f.event_id, f.weight_class,
         f.card_position, f.bout_order,
         ${scheduledRoundsSql("f")} as scheduled_rounds,
+        ${titleBoutSql("f")} as title_bout,
         e.name as event_name, e.date as event_date,
         fa.id as fighter_a_id, fa.name as fighter_a_name,
         fb.id as fighter_b_id, fb.name as fighter_b_name,
@@ -144,6 +148,7 @@ async function getParlayOptions() {
       fighterBId: f.fighter_b_id,
       fighterBName: f.fighter_b_name,
       scheduledRounds: f.scheduled_rounds,
+      titleBout: f.title_bout === 1,
     };
     const markets: ParlayMarket[] = [];
 
@@ -218,6 +223,7 @@ async function getParlayOptions() {
       cardPosition: f.card_position,
       boutOrder: f.bout_order,
       scheduledRounds: f.scheduled_rounds,
+      titleBout: f.title_bout === 1,
       markets,
     };
   });

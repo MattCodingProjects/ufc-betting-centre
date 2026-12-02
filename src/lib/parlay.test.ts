@@ -154,7 +154,16 @@ describe("gradeLeg", () => {
     ["technical decision does not go the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 2, resultTime: "3:10", scheduledRounds: 3 }, "LOST"],
     ["technical decision wins does not go the distance", "Fight does not go the distance", { resultMethod: "Decision", resultRound: 2, resultTime: "3:10", scheduledRounds: 3 }, "WON"],
     ["technical decision method string", "Fight goes the distance", { resultMethod: "Technical Decision", resultRound: 3, resultTime: "1:00", scheduledRounds: 3 }, "LOST"],
-    ["decision at the end of round 3 of five is technical", "Fight goes the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5 }, "LOST"],
+    ["main event (five rounds inferred) decided at R3 5:00 goes the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5 }, "WON"],
+    ["main event (five rounds inferred) decided at R3 5:00: not going the distance loses", "Fight does not go the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5 }, "LOST"],
+    ["title bout decided at R3 5:00 is manual", "Fight goes the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5, titleBout: true }, "MANUAL"],
+    ["title bout decided at R3 5:00 is manual both ways", "Fight does not go the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5, titleBout: true }, "MANUAL"],
+    ["title bout decided at R5 5:00 goes the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 5, resultTime: "5:00", scheduledRounds: 5, titleBout: true }, "WON"],
+    ["technical detail at R3 5:00 does not go the distance", "Fight goes the distance", { resultMethod: "Decision", resultDetail: "Technical Unanimous", resultRound: 3, resultTime: "5:00", scheduledRounds: 5 }, "LOST"],
+    ["technical detail at R3 5:00 wins not going the distance", "Fight does not go the distance", { resultMethod: "Decision", resultDetail: "Technical Unanimous", resultRound: 3, resultTime: "5:00", scheduledRounds: 3 }, "WON"],
+    ["technical draw in the detail does not go the distance", "Fight goes the distance", { winnerId: null, resultMethod: "Draw", resultDetail: "Technical Draw", resultRound: 3, resultTime: "5:00" }, "LOST"],
+    ["decision at R4 5:00 does not go the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 4, resultTime: "5:00", scheduledRounds: 5 }, "LOST"],
+    ["R5 decision goes the distance whatever the inferred schedule", "Fight goes the distance", { resultMethod: "Decision", resultRound: 5, resultTime: "5:00", scheduledRounds: 3 }, "WON"],
     ["five round decision goes the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 5, resultTime: "5:00", scheduledRounds: 5 }, "WON"],
     ["three round decision goes the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 3 }, "WON"],
     ["unknown schedule: R5 decision goes the distance", "Fight goes the distance", { resultMethod: "Decision", resultRound: 5, resultTime: "5:00" }, "WON"],
@@ -230,10 +239,26 @@ describe("findConflicts", () => {
     expect(findConflicts(slip, distance, { ...SIDES, scheduledRounds: 5 })).toBeNull();
     // Unknown schedule: a five round decision is possible, so allow it.
     expect(findConflicts(slip, distance, SIDES)).toBeNull();
-    // Five rounds: a decision is at 25:00, past Over 4.5 and never Under 4.5.
-    const five = { ...SIDES, scheduledRounds: 5 };
-    expect(findConflicts([leg("a", "rec-1", "Under 4.5 rounds")], distance, five)?.kind).toBe("contradiction");
+    // A title bout: the decision is at 25:00, past Over 4.5 and never Under 4.5
+    // (one at 5:00 of round 3 is MANUAL, so no leg wins on it).
+    const title = { ...SIDES, scheduledRounds: 5, titleBout: true };
+    expect(findConflicts([leg("a", "rec-1", "Under 4.5 rounds")], distance, title)?.kind).toBe("contradiction");
+    expect(findConflicts([leg("a", "rec-1", "Under 2.5 rounds")], distance, title)?.kind).toBe("contradiction");
     expect(findConflicts([leg("a", "rec-1", "Under 4.5 rounds")], distance, { ...SIDES, scheduledRounds: 3 })).toBeNull();
+  });
+
+  it("allows combos a main event can win together: its R3 decision goes the distance", () => {
+    // Five rounds inferred from the bout order only (a promoted co-main is three).
+    const main = { ...SIDES, scheduledRounds: 5 };
+    const distance = leg("b", "rec-2", "Fight goes the distance");
+    const under = [leg("a", "rec-1", "Under 4.5 rounds")];
+    expect(findConflicts(under, distance, main)).toBeNull();
+    expect(findConflicts([leg("a", "rec-1", "Over 3.5 rounds")], distance, main)).toBeNull();
+    expect(findConflicts([leg("a", "rec-1", "Under 2.5 rounds")], distance, main)?.kind).toBe("contradiction");
+    // Both legs win together on a decision at 5:00 of round 3.
+    const r3 = result({ resultMethod: "Decision", resultRound: 3, resultTime: "5:00", scheduledRounds: 5 });
+    expect(gradeLeg(under[0], r3)).toBe("WON");
+    expect(gradeLeg(distance, r3)).toBe("WON");
   });
 
   it("treats a moneyline by name and by market id as the same bet", () => {

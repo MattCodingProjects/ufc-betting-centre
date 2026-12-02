@@ -152,6 +152,11 @@ def normalize_method(text):
     ('Decision', 'Unanimous'), 'U-DEC' -> ('Decision', 'Unanimous'),
     'Submission' -> ('Submission', None). Text that names no known method
     (e.g. 'Could Not Continue') -> (None, text). Empty -> (None, None).
+
+    A technical decision or draw keeps the word in the detail, which the
+    bet grader reads ('goes the distance' loses on one): 'Technical Decision
+    - Unanimous' -> ('Decision', 'Technical Unanimous'), 'Technical Draw' ->
+    ('Draw', 'Technical').
     """
     text = _clean(text)
     if not text:
@@ -164,6 +169,10 @@ def normalize_method(text):
         return DECISION, detail or _DECISION_SHORT[head_l]
     if "no contest" in head_l or head_l in ("nc", "overturned"):
         return NO_CONTEST, detail
+    if re.search(r"\btechnical\b", head_l) and ("draw" in head_l or "decision" in head_l):
+        if not (detail and re.search(r"\btechnical\b", detail, re.IGNORECASE)):
+            detail = f"Technical {detail}" if detail else "Technical"
+        return (DRAW if "draw" in head_l else DECISION), detail
     if "draw" in head_l:
         return DRAW, detail
     if head_l == "dq" or "disqualif" in head_l:
