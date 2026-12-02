@@ -43,7 +43,8 @@ scraper/venv/bin/python scraper/doctor.py capture        # writes scraper/tests/
 
 Python scripts that fill `database/ufc.db` (schema in `database/schema.sql`)
 for the dashboard. The app's refresh button (`POST /api/refresh`, see
-`src/app/api/refresh/route.ts`) runs them in this order with
+`src/app/api/refresh/route.ts`) runs them in this order (the step list lives
+in `steps.json`, shared with `run_all.py`; see "Scheduled runs" below) with
 `scraper/venv/bin/python3` (or `SCRAPER_PYTHON`), from inside `scraper/`.
 A non-zero exit code shows the step as failed; on exit 0 the step shows the
 status from the script's final `UFC_RUN_RESULT` line (see "Run recording"
@@ -153,8 +154,9 @@ Two environment variables control recording:
   `scraper_runs` unless a test opts in with a temporary database. The refresh route honours it for
   the rows it writes itself.
 * `UFC_RUN_ORIGIN`: the `origin` stored with the row: `script` (the default,
-  for runs started by hand), `refresh` (set by the refresh route) or `demo`
-  (rows written by `seed_demo.py`). Any other value is stored as `script`.
+  for runs started by hand), `refresh` (set by the refresh route),
+  `schedule` (set by `run_all.py`) or `demo` (rows written by
+  `seed_demo.py`). Any other value is stored as `script`.
 
 ### Environment variables
 
@@ -175,7 +177,100 @@ Two environment variables control recording:
 | `UFC_AI_EFFORT` | `medium` | `analyze.py` (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `UFC_AI_CONCURRENCY` | `3` | `analyze.py` parallel requests |
 | `UFC_RECORD_RUNS` | `1` | all scripts: `0`/`false`/`no`/`off` stops recording runs in `scraper_runs` (see "Run recording") |
-| `UFC_RUN_ORIGIN` | `script` | all scripts: origin stored with each run (`script`, `refresh` or `demo`) |
+| `UFC_RUN_ORIGIN` | `script` | all scripts: origin stored with each run (`script`, `refresh`, `schedule` or `demo`) |
+
+## Scheduled runs
+
+`run_all.py` runs the same pipeline as the Refresh button, without the app:
+the same steps in the same order (both read `steps.json`), each with the
+Python that runs `run_all.py`, from inside `scraper/`, with
+`UFC_RUN_ORIGIN=schedule` and the same 10 minute per-step timeout. Each
+script's output is streamed with a `[step]` prefix, and a summary table ends
+the run:
+
+```
+[run_all] STEP      STATUS   EXIT  TIME  MESSAGE
+[run_all] events    FAILED   1     9.6s  Failed to fetch events page: ProxyError: ...
+[run_all] fighters  SUCCESS  0     0.3s
+[run_all] critics   SUCCESS  0     0.3s  critic sources: reached=0 failed=0; ...
+[run_all] analyze   SKIPPED  0     0.2s  ANTHROPIC_API_KEY not set
+
+[run_all] FAILED: events (10.4s)
+```
+
+```bash
+scraper/venv/bin/python scraper/run_all.py                    # all five steps
+scraper/venv/bin/python scraper/run_all.py --only events,critics
+scraper/venv/bin/python scraper/run_all.py --skip analyze     # no Claude API calls
+scraper/venv/bin/python scraper/run_all.py --dry-run          # print the plan, run nothing
+```
+
+Exit codes: `0` when every step succeeded, was skipped or saved part of its
+data (`partial` steps are flagged as `DONE WITH WARNINGS`), `1` when a step
+failed (the remaining steps still run), `2` when another refresh is running
+(or the arguments are invalid), `130` when interrupted.
+
+* Runs are recorded in `scraper_runs` with origin `schedule`, so the navbar's
+  LAST SYNC shows them. A step that crashed or could not record its own row
+  gets a `failed` row from `run_all.py`, as the refresh route does.
+* Keys the app gets from `.env.local` (`ANTHROPIC_API_KEY`,
+  `REDDIT_USER_AGENT`, ...) are read from the repository's `.env.local`
+  and then `.env` for any variable not already set, because cron and Task
+  Scheduler do not load them. `--dry-run` lists the files it found.
+* A relative `UFC_DB_PATH` is resolved against the directory you start
+  `run_all.py` from.
+
+### The refresh lock
+
+`run_all.py` and `POST /api/refresh` share a lock file next to the database,
+`database/ufc.db.refresh.lock` (`<UFC_DB_PATH>.refresh.lock`), so a
+scheduled run and a click on Refresh never write at the same time. Whoever
+comes second gets a refusal: the button shows "A refresh is already
+running" (409), `run_all.py` prints who holds the lock and exits 2. The file
+holds the holder's pid, origin, host and start time and is removed when the
+run ends. If a run was killed and left it behind, it expires on its own: a
+lock untouched for 30 minutes (holders touch it before every step) or, on
+Mac and Linux, one whose process is gone is taken over by the next run. You
+can also delete it by hand when nothing is running. The code is
+`refresh_lock.py` and `src/lib/refreshLock.ts`; keep them in step.
+
+### Mac and Linux: cron
+
+`crontab -e`, then for example every 6 hours, at 25 minutes past. Use the
+full path of your checkout: cron starts jobs in your home directory with a
+minimal `PATH`, and the venv Python needs no activation.
+
+```cron
+25 */6 * * * cd /Users/me/ufc-betting-centre && scraper/venv/bin/python scraper/run_all.py >> database/run_all.log 2>&1
+```
+
+Add `--skip analyze` to a more frequent schedule if you want to limit Claude
+API calls, and run the full pipeline less often. On a Mac, cron needs Full
+Disk Access for checkouts under `~/Documents` or `~/Desktop`
+(System Settings, Privacy & Security). Check a run with
+`tail -n 20 database/run_all.log`; the exit code is in the summary line.
+
+### Windows: Task Scheduler
+
+From PowerShell (adjust the path; this runs every 6 hours from now):
+
+```powershell
+$repo = "C:\Users\me\ufc-betting-centre"
+$action = New-ScheduledTaskAction -Execute "$repo\scraper\venv\Scripts\python.exe" `
+  -Argument "scraper\run_all.py" -WorkingDirectory $repo
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) `
+  -RepetitionInterval (New-TimeSpan -Hours 6)
+Register-ScheduledTask -TaskName "UFC refresh" -Action $action -Trigger $trigger
+```
+
+Or in the Task Scheduler app: Create Basic Task, "Start a program", program
+`C:\Users\me\ufc-betting-centre\scraper\venv\Scripts\python.exe`,
+arguments `scraper\run_all.py`, "Start in" `C:\Users\me\ufc-betting-centre`.
+To keep a log, use program `cmd.exe` with arguments
+`/c scraper\venv\Scripts\python.exe scraper\run_all.py >> database\run_all.log 2>&1`.
+The task's "Last Run Result" shows the exit code (`0x1` failed step, `0x2`
+already running). On Windows a lock left behind by a killed run expires
+after 30 minutes (there is no process check).
 
 ## How the pieces fit
 

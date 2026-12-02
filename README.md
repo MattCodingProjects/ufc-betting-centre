@@ -183,6 +183,11 @@ cp .env.local.example .env.local   # then set ANTHROPIC_API_KEY
 npm run dev                        # http://localhost:3000
 ```
 
+To refresh the data on a schedule (cron, Task Scheduler) instead of with the
+Refresh button, run `scraper/venv/bin/python scraper/run_all.py`: the same
+steps, sharing a lock with the button so the two never overlap. See
+"Scheduled runs" in [scraper/README.md](scraper/README.md).
+
 ## Demo data
 
 The scraper sites may be unreachable (sandbox, CI) or you may just want a

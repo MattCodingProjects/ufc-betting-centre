@@ -70,6 +70,12 @@ Stdlib only, so no venv is needed. It adds 3 upcoming and 2 recently completed e
 
 ---
 
+## Scheduled refreshes (optional)
+
+To scrape without opening the app, schedule `scraper/run_all.py` with the venv Python (`scraper/venv/bin/python scraper/run_all.py` on Mac, `scraper\venv\Scripts\python.exe scraper\run_all.py` on Windows, from the repository root). It runs the same steps as the Refresh button and shares its lock, so a scheduled run and a click never overlap. Cron and Task Scheduler examples are under "Scheduled runs" in [scraper/README.md](scraper/README.md).
+
+---
+
 ## Running the tests
 
 ```bash
