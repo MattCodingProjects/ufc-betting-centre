@@ -36,8 +36,8 @@ export default function PredictionAccuracy() {
         : "text-ufc-red";
 
   return (
-    <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-[1.4fr_1fr]">
-      <div className="p-6 border-r-2 border-ufc-border-soft">
+    <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-1 sm:grid-cols-[1.4fr_1fr]">
+      <div className="p-6 border-b-2 sm:border-b-0 sm:border-r-2 border-ufc-border-soft">
         <div className="font-mono text-label-sm text-ufc-gold">
           AI PREDICTION ACCURACY
         </div>
