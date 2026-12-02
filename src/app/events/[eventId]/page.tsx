@@ -36,6 +36,8 @@ interface FightData {
   result_time?: string | null;
   result_detail?: string | null;
   ai_pick_id?: number | null;
+  fighter_a_edge?: number | null;
+  fighter_b_edge?: number | null;
 }
 
 interface ResultSummary {
@@ -73,6 +75,16 @@ function resultLabelFor(f: FightData, { detail }: { detail: boolean }): string |
 }
 
 /** Result props for FightRow; empty for a fight shown as upcoming. */
+// Best positive model edge on an upcoming fight, for FightRow's EDGE chip.
+function edgePropsFor(f: FightData, resultsMode: boolean) {
+  if (resultsMode) return {};
+  const a = f.fighter_a_edge ?? null;
+  const b = f.fighter_b_edge ?? null;
+  const best = Math.max(a ?? -Infinity, b ?? -Infinity);
+  if (!(best > 0)) return {};
+  return { edge: best, edgeSide: (a === best ? "a" : "b") as "a" | "b" };
+}
+
 function resultPropsFor(
   f: FightData,
   resultsMode: boolean,
@@ -319,6 +331,7 @@ export default function FightCardPage() {
               weightClass={f.weight_class}
               variant="full"
               {...resultPropsFor(f, resultsMode, isPast, { detail: true })}
+              {...edgePropsFor(f, resultsMode)}
             />
           ))}
         </>
@@ -354,6 +367,7 @@ export default function FightCardPage() {
               weightClass={f.weight_class}
               variant="compact"
               {...resultPropsFor(f, resultsMode, isPast, { detail: false })}
+              {...edgePropsFor(f, resultsMode)}
             />
           ))}
         </>
