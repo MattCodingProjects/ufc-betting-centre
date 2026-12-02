@@ -1,9 +1,11 @@
 """Generate Claude predictions and recommended bets for the next event's fights.
 
 For every fight it writes two predictions rows with source_type='ai':
-  * the winner row: picked fighter, confidence >= 0.5, method_of_victory and
+  * the winner row: picked fighter, confidence >= 0.51, method_of_victory and
     the written analysis;
-  * the loser row: the other fighter, 1 - confidence, no method or reasoning.
+  * the loser row: the other fighter, 1 - confidence (<= 0.49), no method or
+    reasoning. The strict split matters: the accuracy route counts 'ai' rows
+    with confidence >= 0.5, so a 0.50/0.50 pair would count one fight twice.
 The fight page takes the first 'ai' row of
 "ORDER BY source_type ASC, created_at DESC", so the winner row is stamped one
 second after the loser row (the same convention seed_demo.py uses). The
@@ -45,6 +47,9 @@ API_TIMEOUT = 120.0
 API_MAX_RETRIES = 2
 
 SOURCE_NAME = "Claude AI"
+# Strictly above 0.5 so only the winner row passes the accuracy route's
+# "confidence >= 0.5" filter (src/app/api/accuracy/route.ts).
+MIN_WINNER_CONFIDENCE = 0.51
 METHODS = ("KO/TKO", "Submission", "Decision")
 BET_TYPES = ("moneyline", "method", "rounds", "parlay")
 
@@ -151,7 +156,7 @@ RULES FOR YOUR ANALYSIS:
 
 Fill in the response fields:
 - picked_winner: "A" or "B".
-- winner_confidence: probability your pick wins, between 0.50 and 0.95.
+- winner_confidence: probability your pick wins, between 0.51 and 0.95.
 - method_of_victory: how your picked winner most likely wins.
 - analysis: 2-3 paragraphs referencing actual stats, specific about WHY one fighter has the edge.
 - recommended_bets: 2-3 bets, each with bet_type ("moneyline", "method", "rounds" or "parlay"), the specific pick, stat-backed reasoning and a confidence between 0.50 and 0.85."""
@@ -175,7 +180,7 @@ def normalize_result(raw):
     if picked not in ("A", "B"):
         raise AnalysisError(f"picked_winner must be 'A' or 'B', got {raw.get('picked_winner')!r}")
     try:
-        winner_conf = round(_clamp(raw["winner_confidence"], 0.5, 0.95), 4)
+        winner_conf = round(_clamp(raw["winner_confidence"], MIN_WINNER_CONFIDENCE, 0.95), 4)
     except (KeyError, TypeError, ValueError) as e:
         raise AnalysisError(f"bad winner_confidence: {e}") from e
     analysis = str(raw.get("analysis") or "").strip()

@@ -56,8 +56,26 @@ def test_normalize_method(raw, expected):
     assert analyze.normalize_result(answer(method_of_victory=raw))["method_of_victory"] == expected
 
 
-def test_normalize_low_confidence_is_raised_to_half():
-    assert analyze.normalize_result(answer(winner_confidence=0.3))["winner_confidence"] == 0.5
+@pytest.mark.parametrize("raw", [0.3, 0.5, 0.505])
+def test_normalize_low_confidence_is_raised_above_half(raw):
+    r = analyze.normalize_result(answer(winner_confidence=raw))
+    assert r["winner_confidence"] == 0.51
+    assert r["loser_confidence"] == 0.49
+
+
+def test_coin_flip_pick_is_counted_once_by_the_accuracy_query(db):
+    """src/app/api/accuracy/route.ts counts AI rows with confidence >= 0.5. A
+    0.50 pick used to store 0.50 for both sides, so one fight counted twice
+    (once right, once wrong)."""
+    f1, _ = _seed(db)
+    analyze.save_prediction(db, _fight_row(db, f1),
+                            analyze.normalize_result(answer(winner_confidence=0.5)))
+    db.execute("UPDATE fights SET winner_id = fighter_a_id WHERE id = ?", (f1,))
+    rows = db.execute(
+        """SELECT f.id FROM fights f JOIN predictions p ON p.fight_id = f.id
+           WHERE f.winner_id IS NOT NULL AND p.source_type = 'ai' AND p.confidence >= 0.5"""
+    ).fetchall()
+    assert len(rows) == 1
 
 
 @pytest.mark.parametrize(
