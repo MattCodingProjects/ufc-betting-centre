@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -117,11 +117,25 @@ export default function CriticLeaderboard() {
 
   const data = result?.key === requestKey ? result.data : null;
   const failed = failure === requestKey;
+  const minPicksLabelId = useId();
+
+  const criticCount = data ? data.rows.filter((r) => r.kind === "critic").length : 0;
+  const status = failed
+    ? "Couldn't load the leaderboard"
+    : !data
+      ? "Loading leaderboard"
+      : `${criticCount} ${criticCount === 1 ? "critic" : "critics"} shown with ${minPicks} or more picks`;
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <span className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] mr-1">MIN PICKS</span>
+      <div
+        role="group"
+        aria-labelledby={minPicksLabelId}
+        className="flex flex-wrap items-center gap-2 mb-4"
+      >
+        <span id={minPicksLabelId} className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] mr-1">
+          MIN PICKS
+        </span>
         {MIN_PICK_OPTIONS.map((n) => {
           const active = n === minPicks;
           return (
@@ -141,6 +155,9 @@ export default function CriticLeaderboard() {
           );
         })}
       </div>
+      <p role="status" className="sr-only">
+        {status}
+      </p>
 
       {failed ? (
         <ErrorState
