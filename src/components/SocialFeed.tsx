@@ -29,7 +29,7 @@ export default function SocialFeed({ posts }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {posts.map((post) => {
         const handle =
           post.platform === "x" ? `@${post.author}` : `r/${post.author}`;
@@ -42,7 +42,7 @@ export default function SocialFeed({ posts }: Props) {
             rel="noopener noreferrer"
             className="block border border-ufc-border bg-ufc-dark p-3 hover:border-ufc-red transition-colors duration-fast ease-mech"
           >
-            <div className="flex justify-between font-mono text-label-sm">
+            <div className="flex flex-wrap justify-between gap-x-3 font-mono text-label-sm">
               <span className="text-white">{handle}</span>
               <span className="text-ufc-gray-2">
                 {platformLabel} · {timeAgo(post.posted_at)}
