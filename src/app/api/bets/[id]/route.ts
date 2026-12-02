@@ -13,7 +13,8 @@ import {
  * One bet in the ledger.
  *
  *   PATCH  /api/bets/[id]   { status?, note?, legs?: [{ id, status }] } (JSON, same origin, 4 KB max)
- *                           settle by hand (won, lost, void), reopen (open), edit the note
+ *                           settle by hand (won, lost, void), reopen (open: every leg goes
+ *                           back to open and is graded again), edit the note
  *                           or mark legs; returns the bet
  *   DELETE /api/bets/[id]   remove the bet and its legs (same origin)
  */

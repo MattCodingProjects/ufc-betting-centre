@@ -558,12 +558,15 @@ export function validatePatch(body: unknown, legIds: readonly number[]): Validat
  *   re-settled from its legs (and may reopen).
  * - status won or void: legs still open or MANUAL take that status, and
  *   the payout follows manualPayout(). lost keeps the legs as they are.
- * - status open: payout and settled_at are cleared; the next read re-grades
- *   the legs from the fight results.
+ * - status open: payout and settled_at are cleared and every leg goes back
+ *   to open (before any leg marks in the same patch), so the next grading
+ *   pass re-grades the legs from the fight results and a leg the grader
+ *   cannot read shows GRADE IT again instead of keeping the hand grade.
  * - note: replaced (null clears it).
  */
 export function applyPatch(db: Database.Database, id: number, patch: BetPatch): void {
   db.transaction(() => {
+    if (patch.status === "open") db.prepare("UPDATE bet_legs SET status = 'open' WHERE bet_id = ?").run(id);
     const setLeg = db.prepare("UPDATE bet_legs SET status = ? WHERE id = ? AND bet_id = ?");
     for (const l of patch.legs ?? []) setLeg.run(l.status, l.id, id);
 

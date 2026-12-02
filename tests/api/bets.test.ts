@@ -424,6 +424,30 @@ describe("PATCH /api/bets/[id]", () => {
     expect(listed.legs[0].status).toBe("won");
   });
 
+  it("reopening clears a hand grade: a GRADE IT leg asks again, an auto leg re-grades", async () => {
+    const f = decidedFights()[5];
+    const bet = (await create({ stake: 10, legs: [{ fightId: f.id, selection: "Fighter lands a spinning back fist", odds: 3 }] })).body;
+    expect(bet.legs[0].status).toBe("manual");
+    const graded = await patch(bet.id, { legs: [{ id: bet.legs[0].id, status: "won" }] });
+    expect(graded.body).toMatchObject({ status: "won", payout: 30 });
+
+    const reopened = await patch(bet.id, { status: "open" });
+    expect(reopened.body).toMatchObject({ status: "open", payout: null, settledAt: null });
+    expect(reopened.body.legs[0].status).toBe("manual");
+    // Still open (and still GRADE IT) after the next grading pass.
+    const listed = (await list("?limit=200")).body.bets.find((b) => b.id === bet.id)!;
+    expect(listed.status).toBe("open");
+    expect(listed.legs[0].status).toBe("manual");
+
+    // A hand-voided moneyline leg on a decided fight re-grades from the result.
+    const ml = (await create({ stake: 10, legs: [{ fightId: f.id, fighterId: f.winner_id, odds: 2 }] })).body;
+    expect(ml.status).toBe("won");
+    expect((await patch(ml.id, { status: "void" })).body).toMatchObject({ status: "void", payout: 10 });
+    const back = await patch(ml.id, { status: "open" });
+    expect(back.body).toMatchObject({ status: "won", payout: 20 });
+    expect(back.body.legs[0].status).toBe("won");
+  });
+
   it.each([
     [{}, /Nothing to update/],
     [{ status: "pending" }, /status/],

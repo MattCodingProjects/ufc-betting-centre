@@ -90,7 +90,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   (won over won plus lost) and average CLV, a bankroll curve (your bankroll
   setting plus the running profit of settled bets, with a table view), and
   every bet with its legs, status, payout and CLV. Open bets can be settled
-  WON, LOST or VOID by hand or deleted; settled ones can be reopened.
+  WON, LOST or VOID by hand or deleted; settled ones can be reopened, which
+  clears every hand grade on the bet so its legs are graded again from the
+  fight results (a GRADE IT leg asks again).
   - **Auto-settlement**: each time the ledger loads, the legs of open bets are
     graded against the fight results with the parlay builder's rules
     (`gradeLeg`, so a Draw or No Contest voids a moneyline leg). A bet is
@@ -156,8 +158,9 @@ in `src/lib/api.ts` (`withErrorHandling`, `jsonOk`, `jsonError`, `idParam`).
   400. Returns 201 with the bet.
 - `PATCH /api/bets/[id]` (JSON, 4 KB max): `{ status?, note?, legs?: [{ id,
   status }] }`. `status` `won`, `lost` or `void` settles by hand (open legs
-  follow a won or void), `open` reopens for re-grading; `note` null clears
-  it; `legs` marks legs (typically GRADE IT ones) and re-settles the bet.
+  follow a won or void), `open` reopens for re-grading (every leg goes back
+  to open, so hand grades are cleared); `note` null clears it; `legs` marks
+  legs (typically GRADE IT ones) and re-settles the bet.
 - `DELETE /api/bets/[id]`: removes the bet and its legs.
 
 ## Tech stack
