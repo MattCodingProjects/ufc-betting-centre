@@ -332,7 +332,7 @@ export default function EventsPage() {
         <button
           onClick={handleRefresh}
           disabled={isRunning}
-          className="bg-ufc-red text-white px-4 py-3 font-mono text-label-sm font-bold disabled:opacity-50 hover:bg-red-700 transition-colors duration-fast ease-mech"
+          className="bg-ufc-red-deep text-white px-4 py-3 font-mono text-label-sm font-bold disabled:opacity-50 hover:bg-red-800 transition-colors duration-fast ease-mech"
         >
           {isRunning ? "REFRESHING..." : "REFRESH DATA →"}
         </button>

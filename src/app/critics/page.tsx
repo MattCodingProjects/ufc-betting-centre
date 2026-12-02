@@ -342,7 +342,7 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                 onClick={() => selectEvent(ev.id)}
                 className={`max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
-                    ? "bg-ufc-red border-ufc-red text-white"
+                    ? "bg-ufc-red-deep border-ufc-red-deep text-white"
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
                 }`}
               >

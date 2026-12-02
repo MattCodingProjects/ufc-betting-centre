@@ -96,7 +96,7 @@ function ResultChip({ result, index }: { result: BoutResult | null; index: numbe
   }
   if (result === "L") {
     return (
-      <span className="w-8 h-8 flex items-center justify-center bg-ufc-red text-white font-display text-display-sm">
+      <span className="w-8 h-8 flex items-center justify-center bg-ufc-red-deep text-white font-display text-display-sm">
         L<span className="sr-only">oss</span>
       </span>
     );

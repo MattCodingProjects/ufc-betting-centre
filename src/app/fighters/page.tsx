@@ -419,7 +419,7 @@ function FightersBrowser() {
             aria-pressed={!weightClass}
             onClick={() => update({ weightClass: "" })}
             className={`font-mono text-label-sm uppercase px-2 py-1 border transition-colors duration-fast ease-mech ${
-              !weightClass ? "bg-ufc-red border-ufc-red text-white" : TOGGLE_OFF
+              !weightClass ? "bg-ufc-red-deep border-ufc-red-deep text-white" : TOGGLE_OFF
             }`}
           >
             All divisions
@@ -433,7 +433,7 @@ function FightersBrowser() {
                 aria-pressed={on}
                 onClick={() => update({ weightClass: on ? "" : c.name })}
                 className={`font-mono text-label-sm uppercase px-2 py-1 border transition-colors duration-fast ease-mech ${
-                  on ? "bg-ufc-red border-ufc-red text-white" : TOGGLE_OFF
+                  on ? "bg-ufc-red-deep border-ufc-red-deep text-white" : TOGGLE_OFF
                 } ${!on && c.count === 0 ? "opacity-50" : ""}`}
               >
                 {c.name}

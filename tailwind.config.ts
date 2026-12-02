@@ -16,6 +16,8 @@ const config: Config = {
           border: "#333333",
           "border-soft": "#1f1f1f",
           red: "#e63946",
+          // Filled red for small white text: 6.2:1 with #fff (ufc-red is 4.2:1).
+          "red-deep": "#c1121f",
           gold: "#b8860b",
           teal: "#4ecdc4",
           green: "#3ddc84",

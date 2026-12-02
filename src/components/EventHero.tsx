@@ -51,7 +51,7 @@ export default function EventHero({
         {/* Left: info */}
         <div className="p-6 border-b-2 md:border-b-0 md:border-r-2 border-ufc-border-soft">
           <div className="flex items-center gap-3">
-            <span className="bg-ufc-red text-white px-3 py-1 font-mono text-label-sm font-bold">
+            <span className="bg-ufc-red-deep text-white px-3 py-1 font-mono text-label-sm font-bold">
               NEXT
             </span>
             <span className="font-mono text-label-sm text-ufc-gray-2">
