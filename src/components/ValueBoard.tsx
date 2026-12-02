@@ -1,0 +1,176 @@
+"use client";
+
+import Link from "next/link";
+import { edgeTone, formatEdge } from "@/components/ValuePanel";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
+import { useBankroll, type BankrollPrefs } from "@/lib/useBankroll";
+import { assess, formatMoney, formatOdds, formatPct, formatSignedMoney, type Assessment } from "@/lib/odds";
+import type { ValueResponse, ValueSpot } from "@/app/api/value/route";
+
+export type ValueBoardState =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "ready"; data: ValueResponse };
+
+interface Props {
+  state: ValueBoardState;
+  onRetry: () => void;
+  /** Rows the board shows when full (the /api/value limit); the loading state reserves their height. */
+  rows: number;
+}
+
+const BET_TYPE_LABELS: Record<string, string> = {
+  moneyline: "REC BET · MONEYLINE",
+  method: "REC BET · METHOD",
+  rounds: "REC BET · ROUNDS",
+  parlay: "REC BET · PARLAY",
+};
+
+/*
+ * Every row has the same height at a given width (single-line, truncated
+ * text), so the loading block can reserve exactly the height of a full
+ * board: ROW_H per row plus the list gap. Below md a row is two lines of
+ * names plus a 3 x 2 metric grid; from lg up it is one line.
+ */
+const ROW_CLASS = "h-[148px] lg:h-[64px]";
+const LIST_GAP = "flex flex-col gap-2";
+
+function reservedHeight(rows: number): { base: string; lg: string } {
+  return { base: `${rows * 148 + (rows - 1) * 8}px`, lg: `${rows * 64 + (rows - 1) * 8}px` };
+}
+
+export default function ValueBoard({ state, onRetry, rows }: Props) {
+  const { settings } = useBankroll();
+  const reserve = reservedHeight(rows);
+
+  return (
+    <section aria-labelledby="value-board-title" aria-busy={state.kind === "loading"} className="mb-6">
+      <div className="section-rule mt-6 flex-wrap gap-y-1">
+        <h2 id="value-board-title" className="font-display text-display-sm text-white font-normal">
+          TOP VALUE
+        </h2>
+        <span className="section-rule-line-gold min-w-[24px]" />
+        <span className="font-mono text-label-sm text-ufc-gray-2">MODEL vs MARKET · BEST EV FIRST</span>
+      </div>
+
+      {state.kind === "loading" && (
+        <div
+          data-testid="value-board-loading"
+          className="overflow-hidden h-[var(--vb-h)] lg:h-[var(--vb-h-lg)]"
+          style={{ "--vb-h": reserve.base, "--vb-h-lg": reserve.lg } as React.CSSProperties}
+        >
+          <Skeleton kind="card" count={rows + 1} />
+        </div>
+      )}
+
+      {state.kind === "error" && (
+        <ErrorState title="Couldn't load value" body="The value API returned an error." retry={onRetry} />
+      )}
+
+      {state.kind === "ready" &&
+        (state.data.spots.length === 0 ? (
+          <EmptyState
+            label="NO VALUE"
+            title="No priced value right now"
+            body="No upcoming moneyline or recommended bet has a price the model beats. Add prices on a fight page."
+          />
+        ) : (
+          <ol className={LIST_GAP} data-testid="value-board">
+            {state.data.spots.map((spot, i) => (
+              <ValueRow
+                key={`${spot.fightId}|${spot.selection}`}
+                spot={spot}
+                rank={i + 1}
+                settings={settings}
+              />
+            ))}
+          </ol>
+        ))}
+
+      <p className="font-mono text-label-sm text-ufc-gold mt-3">
+        MODEL PROBABILITIES ARE UNCALIBRATED.{" "}
+        <Link href="/accuracy" className="underline underline-offset-2 hover:text-white">
+          SEE ACCURACY
+        </Link>
+        . STAKES USE YOUR BANKROLL SETTINGS. NOT FINANCIAL ADVICE.
+      </p>
+    </section>
+  );
+}
+
+function Metric({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="font-mono text-label-sm text-ufc-gray-2">{label}</dt>
+      <dd className="font-mono text-mono-data tabular-nums text-white mt-0.5 whitespace-nowrap">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Stake cell: the value panel's NO BET rules (assess() in src/lib/odds.ts),
+ * shown on one line so every row keeps its height; the reason is in the
+ * accessible name and the tooltip.
+ */
+function StakeCell({ a }: { a: Assessment | null }) {
+  if (!a) return <span className="text-ufc-gray-2">NO PRICE</span>;
+  if (a.noBet) {
+    return (
+      <span className="text-ufc-red font-bold" title={a.noBet}>
+        NO BET<span className="sr-only">: {a.noBet.toLowerCase()}</span>
+      </span>
+    );
+  }
+  return <span className="text-ufc-teal font-bold">{formatMoney(a.stake)}</span>;
+}
+
+function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; settings: BankrollPrefs }) {
+  // Same assessment as the fight page: the board stake follows the value panel's NO BET rules.
+  const a = assess(spot.modelProb, spot.price, settings, spot.opposingPrice);
+  const tag = spot.kind === "moneyline" ? "MONEYLINE" : (BET_TYPE_LABELS[spot.betType] ?? "REC BET");
+  const matchup = `${spot.fighterAName} vs ${spot.fighterBName}`.toUpperCase();
+  const sub = `${tag} · ${matchup} · ${spot.eventName.toUpperCase()}`;
+
+  return (
+    <li>
+      <Link
+        href={`/events/${spot.eventId}/fights/${spot.fightId}`}
+        className={`${ROW_CLASS} block overflow-hidden border border-ufc-border bg-ufc-dark px-4 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red`}
+      >
+        <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] lg:grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2 items-center">
+          <span className="font-mono text-label-sm text-ufc-gray-2 self-start lg:self-center">
+            {String(rank).padStart(2, "0")}
+          </span>
+          <div className="min-w-0">
+            <div className="font-display text-lg leading-none text-white truncate" title={spot.label}>
+              {spot.label.toUpperCase()}
+            </div>
+            <div className="font-mono text-label-sm text-ufc-gray-2 mt-1 truncate" title={sub}>
+              {sub}
+            </div>
+          </div>
+          <dl className="col-span-2 lg:col-span-1 grid grid-cols-3 lg:grid-cols-[repeat(6,5.25rem)] gap-x-3 gap-y-2">
+            <Metric label="PRICE">{formatOdds(spot.price, settings.oddsFormat)}</Metric>
+            <Metric label="MODEL">{formatPct(spot.modelProb)}</Metric>
+            <Metric label={spot.devigged ? "FAIR" : "IMPLIED"}>{formatPct(spot.fairProb)}</Metric>
+            <Metric label="EDGE">
+              <span className={`font-bold ${edgeTone(spot.edge)}`}>{formatEdge(spot.edge)}</span>
+            </Metric>
+            <Metric label="EV / $100">
+              <span className={spot.ev > 0 ? "text-ufc-teal" : spot.ev < 0 ? "text-ufc-red" : undefined}>
+                {formatSignedMoney(spot.evPer100)}
+              </span>
+            </Metric>
+            <Metric label="STAKE">
+              <span data-testid="value-stake">
+                <StakeCell a={a} />
+              </span>
+            </Metric>
+          </dl>
+        </div>
+      </Link>
+    </li>
+  );
+}

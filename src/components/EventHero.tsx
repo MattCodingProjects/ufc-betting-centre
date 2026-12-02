@@ -17,6 +17,12 @@ interface Props {
   fighter_b_name?: string | null;
   ai_pick_count?: number;
   recommended_bet_count?: number;
+  /**
+   * Value spots on this card (edge of 2 points or more, see /api/value).
+   * Omitted: no value line. null (loading) or 0: the line's height is kept
+   * but left blank, so the hero does not grow when the count arrives.
+   */
+  value_spot_count?: number | null;
 }
 
 export default function EventHero({
@@ -33,6 +39,7 @@ export default function EventHero({
   fighter_b_name = null,
   ai_pick_count = 0,
   recommended_bet_count = 0,
+  value_spot_count,
 }: Props) {
   const dateLabel = formatEventDate(date);
   const countdownLabel =
@@ -74,6 +81,15 @@ export default function EventHero({
               </span>{" "}
               RECOMMENDED BETS
             </span>
+            {value_spot_count !== undefined &&
+              (value_spot_count !== null && value_spot_count > 0 ? (
+                <span data-testid="hero-value-spots">
+                  <span className="text-ufc-teal font-bold">{value_spot_count}</span>{" "}
+                  {value_spot_count === 1 ? "VALUE SPOT" : "VALUE SPOTS"}
+                </span>
+              ) : (
+                <span aria-hidden="true">&nbsp;</span>
+              ))}
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
 import PredictionAccuracy from "@/components/PredictionAccuracy";
+import ValueBoard, { type ValueBoardState } from "@/components/ValueBoard";
 import FreshnessStrip, { REFRESHED_EVENT } from "@/components/FreshnessStrip";
 import { skipLabel } from "@/lib/freshness";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -49,6 +50,9 @@ interface RefreshProgress {
   /** Colour of the closing message: done with skipped or partial steps is gold. */
   tone: "ok" | "warn" | "error";
 }
+
+/** Rows on the home value board (the /api/value limit). */
+const VALUE_ROWS = 5;
 
 const IDLE_PROGRESS: RefreshProgress = {
   steps: [],
@@ -148,6 +152,21 @@ export default function EventsPage() {
       if (!silent) setError("fetch-failed");
     } finally {
       setLoading(false);
+    }
+  }
+
+  const [value, setValue] = useState<ValueBoardState>({ kind: "loading" });
+
+  // `silent` reloads keep the current board (or its error) until new data arrives.
+  async function loadValue({ silent = false }: { silent?: boolean } = {}) {
+    if (!silent) setValue({ kind: "loading" });
+    try {
+      const res = await fetch(`/api/value?limit=${VALUE_ROWS}`);
+      if (!res.ok) throw new Error(`API returned ${res.status}`);
+      setValue({ kind: "ready", data: await res.json() });
+    } catch (err) {
+      console.error("loadValue failed:", err);
+      if (!silent) setValue({ kind: "error" });
     }
   }
 
@@ -259,7 +278,10 @@ export default function EventsPage() {
               status: "done",
               ...doneMessage(prev.steps, prev.results),
             }));
-            await loadEvents({ silent: events.length > 0 });
+            await Promise.all([
+              loadEvents({ silent: events.length > 0 }),
+              loadValue({ silent: true }),
+            ]);
             resetProgressLater(4000);
           }
         }
@@ -278,6 +300,7 @@ export default function EventsPage() {
     // matches the initial state here, so it does not cascade a render.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadEvents();
+    loadValue();
   }, []);
 
   const isRunning = progress.status === "running";
@@ -442,7 +465,21 @@ export default function EventsPage() {
       ) : (
         <>
           <PredictionAccuracy />
-          {nextEvent && <EventHero {...nextEvent} />}
+          {nextEvent && (
+            <EventHero
+              {...nextEvent}
+              value_spot_count={
+                value.kind === "ready"
+                  ? (value.data.eventCounts[String(nextEvent.id)] ?? 0)
+                  : null
+              }
+            />
+          )}
+          <ValueBoard
+            state={value}
+            onRetry={() => loadValue()}
+            rows={VALUE_ROWS}
+          />
           {restEvents.map((event, i) => (
             <EventRow key={event.id} index={i + 2} {...event} />
           ))}
