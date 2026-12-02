@@ -49,7 +49,10 @@ critic page is logged and skipped; the rest of the run continues.
 | `UFC_DB_PATH` | `database/ufc.db` | all scripts, `seed_demo.py` |
 | `SCRAPE_DELAY` | `1` | minimum seconds between two requests |
 | `HTTP_CONNECT_TIMEOUT` / `HTTP_READ_TIMEOUT` | `10` / `25` | every request |
-| `HTTP_MAX_RETRIES` | `3` | retries on 429/5xx/timeouts/connection errors |
+| `HTTP_MAX_RETRIES` | `3` | retries on 429/5xx/timeouts/connection errors/truncated bodies |
+| `SCRAPER_RUN_DEADLINE` | `540` | seconds after which a scraper's HTTP client makes no new request (`0` disables) |
+| `AI_RUN_DEADLINE` | `540` | seconds the whole `analyze.py` run may take (`0` disables) |
+| `FIGHTER_RECHECK_DAYS` | `7` | `scrape_fighters.py` re-checks fighters still without stats after this many days |
 | `SCRAPER_LOG_LEVEL` | `INFO` | `DEBUG` also logs every request |
 | `ANTHROPIC_API_KEY` | none | `analyze.py` |
 | `UFC_AI_MODEL` | `claude-opus-5-5` | `analyze.py` (for example `claude-sonnet-5-5` or `claude-haiku-5-5`) |
@@ -60,24 +63,38 @@ critic page is logged and skipped; the rest of the run continues.
 
 * `http_client.py`: one `requests.Session` per run with a browser User-Agent
   (Reddit gets a descriptive one), a timeout on every request, exponential
-  backoff with jitter on 429/5xx/timeouts/connection errors (a `Retry-After`
-  header wins, capped at 60 s), the `SCRAPE_DELAY` politeness gap, and a
-  per-host circuit breaker (after 3 failed URLs in a row on one host the rest
-  of that host is skipped, so a dead site cannot run past the refresh route's
-  10 minute step timeout).
+  backoff with jitter on 429/5xx/timeouts/connection errors and truncated
+  bodies (a `Retry-After` header wins, capped at 60 s), the `SCRAPE_DELAY`
+  politeness gap, a per-host circuit breaker (after 3 failed URLs in a row on
+  one host the rest of that host is skipped) and a run deadline
+  (`SCRAPER_RUN_DEADLINE`, 540 s): after it no new request is made and no
+  retry wait crosses it, so a step normally ends before the refresh route's
+  600 s step timeout with what it has. This is not a hard bound (a server
+  trickling bytes can hold one request past it). `analyze.py` has its own
+  deadline (`AI_RUN_DEADLINE`) plus a 120 s per-request SDK timeout and 2 SDK
+  retries.
 * `common.py`: logging setup, `get_db()` (autocommit connection, schema
   applied idempotently), `atomic()` (transaction or nested savepoint) and
   `RunStats` (counters, summary line, exit code).
 * Each scraper is split into pure parsers (`html -> dicts`, no network, no DB)
   and idempotent upserts, so re-running a scraper never duplicates rows:
-  * events are keyed by name; an empty scraped date or location never
-    overwrites a known one;
+  * events are keyed by name, and an event renamed on UFC.com (a Fight
+    Night whose main event changed) is renamed in place: matched by its
+    UFC.com URL (`events.source_url`, a nullable column `common.get_db` adds
+    with an idempotent `ALTER TABLE`), or for older rows without a URL by
+    the same date plus a shared bout; an empty scraped date or location
+    never overwrites a known one;
   * fights are keyed by event plus fighter pair in either corner order; a
-    known winner is never cleared;
-  * fighters are keyed by their unique name;
-  * social posts and critic picks for the event are replaced in one
-    transaction, and only when at least one source answered, so an outage
-    keeps the previous data;
+    known winner is never cleared; after a card is parsed, fights no longer
+    listed and without a winner are deleted with their dependent rows
+    (skipped when the card parsed nothing, a fight failed to save or more
+    than half the card would go);
+  * fighters are keyed by their unique name; a fighter checked but still
+    without any stats is fetched again after `FIGHTER_RECHECK_DAYS`;
+  * social posts are replaced per fight, only for fights where every search
+    succeeded; critic picks are replaced per source (BetMMA, MMA Junkie),
+    only for sources that answered with at least one pick; so a full or
+    partial outage keeps the previous data;
   * AI rows and bets for a fight are replaced only after Claude returns a
     valid answer.
 
@@ -87,8 +104,9 @@ critic page is logged and skipped; the rest of the run continues.
 JSON schema) containing the pick, confidence, `method_of_victory`
 (`KO/TKO`, `Submission` or `Decision`), the analysis and 2 to 3 bets. For each
 fight it writes two `predictions` rows: the winner row (confidence of at least
-0.5, method and analysis) and the loser row (1 minus that, no method or
-reasoning). The fight page takes the first `ai` row of
+0.51, method and analysis) and the loser row (1 minus that, no method or
+reasoning). The split is strict so only the winner row passes the accuracy
+route's `confidence >= 0.5` filter. The fight page takes the first `ai` row of
 `ORDER BY source_type ASC, created_at DESC`, so the winner row is stamped one
 second after the loser row, the same convention `seed_demo.py` uses. Requests
 use the server-side refusal fallback (`fallbacks="default"`); a refusal or a
