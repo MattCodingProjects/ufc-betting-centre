@@ -78,7 +78,7 @@ function FighterTile({ f, meta }: { f: FighterCard; meta?: string | null }) {
   return (
     <Link
       href={`/fighters/${f.id}`}
-      className="fighter-tile group relative flex flex-col border border-ufc-border-soft bg-ufc-dark hover:border-ufc-red hover:z-10 hover:scale-[1.06] hover:shadow-[0_12px_30px_rgba(0,0,0,0.6)] transition-all duration-fast ease-out-mech"
+      className="fighter-tile group relative flex flex-col border border-ufc-border-soft bg-ufc-dark hover:border-ufc-red hover:z-10 hover:scale-[1.06] motion-reduce:hover:scale-100 hover:shadow-[0_12px_30px_rgba(0,0,0,0.6)] transition-all duration-fast ease-out-mech"
     >
       <div className="aspect-[3/4] overflow-hidden bg-ufc-darker">
         <FighterPhoto src={f.photo_url} alt={f.name} />
