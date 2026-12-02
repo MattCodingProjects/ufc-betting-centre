@@ -13,6 +13,12 @@ Usage:
 
 Event dates are relative to today (UTC), so re-run with --reset when the
 upcoming events drift into the past. Stdlib only.
+
+After the core seed, the extras in scraper/demo_extras/ add odds snapshots,
+fight results (method, round, time) and scraper run history. Each extra draws
+from its own random.Random(SEED + k), so the core demo data (ids, AI picks,
+winners) is the same with or without them. The connection applies
+database/migrations (scraper/migrate.py) first, so those tables exist.
 """
 
 import argparse
@@ -21,8 +27,16 @@ import random
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRAPER_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRAPER_DIR not in sys.path:
+    sys.path.insert(0, SCRAPER_DIR)
+
+from demo_extras import load_extras  # noqa: E402
+from migrate import apply_migrations  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(SCRAPER_DIR, ".."))
 # UFC_DB_PATH lets tests seed a temporary database instead of the real one.
 DB_PATH = os.environ.get("UFC_DB_PATH", os.path.join(ROOT, "database", "ufc.db"))
 SCHEMA_PATH = os.path.join(ROOT, "database", "schema.sql")
@@ -235,6 +249,7 @@ def connect():
     db.execute("PRAGMA foreign_keys = ON")
     with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
         db.executescript(f.read())
+    apply_migrations(db)
     return db
 
 
@@ -392,9 +407,30 @@ def demo_event_ids(db):
     )]
 
 
+def demo_fight_ids(db, event_ids):
+    if not event_ids:
+        return []
+    q = ",".join("?" * len(event_ids))
+    return [r["id"] for r in db.execute(
+        f"SELECT id FROM fights WHERE event_id IN ({q}) ORDER BY id", event_ids
+    )]
+
+
+# Tables whose AUTOINCREMENT counter restarts when --remove leaves them empty.
+SEQUENCE_TABLES = (
+    "events", "fighters", "fights", "predictions", "recommended_bets", "social_posts",
+    "odds_snapshots", "scraper_runs",
+)
+
+
 def remove_demo(db):
     event_ids = demo_event_ids(db)
     counts = {}
+    # Extras first: odds_snapshots reference the demo fights deleted below.
+    fight_ids = demo_fight_ids(db, event_ids)
+    for extra in load_extras():
+        if hasattr(extra, "remove"):
+            counts.update(extra.remove(db, fight_ids))
     if event_ids:
         q = ",".join("?" * len(event_ids))
         fight_sub = f"SELECT id FROM fights WHERE event_id IN ({q})"
@@ -417,7 +453,7 @@ def remove_demo(db):
     ).rowcount
     # If a table is now empty (demo-only database), restart its AUTOINCREMENT
     # counter so a reseed gets the same ids as a fresh run.
-    for table in ("events", "fighters", "fights", "predictions", "recommended_bets", "social_posts"):
+    for table in SEQUENCE_TABLES:
         if db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0:
             db.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
     db.commit()
@@ -506,6 +542,7 @@ def seed(db):
             )
             fight["ai_pick"] = pick
             fight["method"] = method
+            fight["conf"] = conf
 
             for bet_type, text, reason, c in build_bets(rng, pick, other, method, conf):
                 db.execute(
@@ -569,14 +606,34 @@ def seed(db):
                 winner = pick if rng.random() < 0.67 else other
                 db.execute("UPDATE fights SET winner_id = ? WHERE id = ?", (winner["id"], fight["id"]))
 
+    apply_extras(db, pool, now)
     db.commit()
     return pool
 
 
+def apply_extras(db, pool, now):
+    """Run every demo extra with its own RNG; returns {label: count}."""
+    counts = {}
+    for extra in load_extras():
+        ctx = SimpleNamespace(
+            seed=SEED, now=now, today=now.date(), events=EVENTS, pool=pool,
+            rng=random.Random(SEED + extra.SEED_OFFSET),
+        )
+        counts.update(extra.apply(db, ctx) or {})
+    return counts
+
+
 def print_summary(db):
     print("\nTable row counts (whole database):")
-    for t in ("events", "fighters", "fights", "predictions", "recommended_bets", "social_posts"):
+    for t in ("events", "fighters", "fights", "predictions", "recommended_bets", "social_posts",
+              "odds_snapshots", "scraper_runs"):
         print(f"  {t:<17} {db.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]}")
+    extras = db.execute(
+        """SELECT (SELECT COUNT(*) FROM fights WHERE result_method IS NOT NULL),
+                  (SELECT COUNT(*) FROM predictions WHERE odds_decimal IS NOT NULL)"""
+    ).fetchone()
+    print(f"  {'fight results':<17} {extras[0]}")
+    print(f"  {'priced picks':<17} {extras[1]}")
 
     print("\nDemo events:")
     for ev in db.execute(
