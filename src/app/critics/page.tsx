@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import CriticLeaderboard from "@/components/CriticLeaderboard";
 import { formatEventDate } from "@/lib/dates";
 
 interface FightSummary {
@@ -12,6 +14,10 @@ interface FightSummary {
   fighter_b_name: string;
   fighter_a_id: number;
   fighter_b_id: number;
+  winner_id?: number | null;
+  result_method?: string | null;
+  result_round?: number | null;
+  result_time?: string | null;
 }
 
 interface PredictionData {
@@ -24,90 +30,266 @@ interface EventOption {
   id: number;
   name: string;
   date: string;
+  past?: boolean;
 }
+
+interface CardData {
+  event: { id: number; name: string; date: string; isPast: boolean } | null;
+  fights: FightSummary[];
+  predictions: PredictionData[];
+  critics: string[];
+}
+
+type View = "matrix" | "leaderboard";
 
 function formatDate(d: string) {
   return formatEventDate(d);
 }
 
-export default function CriticsHubPage() {
-  const [events, setEvents] = useState<EventOption[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
-  const [fights, setFights] = useState<FightSummary[]>([]);
-  const [predictions, setPredictions] = useState<PredictionData[]>([]);
-  const [critics, setCritics] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+function parseEventParam(raw: string | null): number | null {
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : null;
+}
 
-  // Bumping an attempt counter re-runs the matching effect (used by retry).
+/**
+ * Writes the query string without a server round trip. Next syncs
+ * useSearchParams with the native history API, so the page re-renders from
+ * the new URL.
+ */
+function setQuery(update: Record<string, string | null>, mode: "push" | "replace") {
+  const params = new URLSearchParams(window.location.search);
+  for (const [key, value] of Object.entries(update)) {
+    if (value === null) params.delete(key);
+    else params.set(key, value);
+  }
+  const qs = params.toString();
+  const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+  if (mode === "push") window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
+
+function resultLabel(f: FightSummary): string | null {
+  if (!f.result_method) return null;
+  const parts = [f.result_method.toUpperCase()];
+  if (f.result_round) parts.push(`R${f.result_round}${f.result_time ? ` ${f.result_time}` : ""}`);
+  return parts.join(" · ");
+}
+
+const TABS: { id: View; label: string }[] = [
+  { id: "matrix", label: "MATRIX" },
+  { id: "leaderboard", label: "LEADERBOARD" },
+];
+
+function PageHeader() {
+  return (
+    <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+      <div>
+        <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
+          [ CONSENSUS ]
+        </div>
+        <h1 className="font-display text-display-lg text-white mt-1">
+          CRITICS HUB
+        </h1>
+      </div>
+      <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] text-right">
+        EXPERT PICKS<br />SIDE BY SIDE
+      </div>
+    </div>
+  );
+}
+
+function ViewTabs({ view }: { view: View }) {
+  function select(next: View) {
+    if (next === view) return;
+    setQuery({ view: next === "matrix" ? null : next }, "push");
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const i = TABS.findIndex((t) => t.id === view);
+    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    select(next.id);
+    document.getElementById(`critics-tab-${next.id}`)?.focus();
+  }
+
+  return (
+    <div role="tablist" aria-label="Critics view" className="flex mb-6 border-b border-ufc-border">
+      {TABS.map((t) => {
+        const active = t.id === view;
+        return (
+          <button
+            key={t.id}
+            id={`critics-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls="critics-panel"
+            tabIndex={active ? 0 : -1}
+            onClick={() => select(t.id)}
+            onKeyDown={onKeyDown}
+            className={`-mb-px px-4 py-2.5 font-mono text-label-md tracking-[2px] border-b-2 transition-colors duration-fast ease-mech ${
+              active
+                ? "border-ufc-red text-white"
+                : "border-transparent text-ufc-gray-1 hover:text-white"
+            }`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CriticsHub() {
+  const searchParams = useSearchParams();
+  const view: View = searchParams.get("view") === "leaderboard" ? "leaderboard" : "matrix";
+  const eventParam = parseEventParam(searchParams.get("event"));
+
+  return (
+    <div>
+      <PageHeader />
+      <ViewTabs view={view} />
+      <div
+        id="critics-panel"
+        role="tabpanel"
+        aria-labelledby={`critics-tab-${view}`}
+      >
+        {view === "leaderboard" ? <CriticLeaderboard /> : <MatrixView eventParam={eventParam} />}
+      </div>
+    </div>
+  );
+}
+
+function MatrixView({ eventParam }: { eventParam: number | null }) {
+  // Event list: upcoming cards, plus recent past cards when the archive
+  // API is available. Null until the upcoming list has loaded.
+  const [events, setEvents] = useState<EventOption[] | null>(null);
+  const [eventsFailed, setEventsFailed] = useState(false);
   const [eventsAttempt, setEventsAttempt] = useState(0);
-  const [predictionsAttempt, setPredictionsAttempt] = useState(0);
+
+  // The loaded card, tagged with the request it answers; a card is only
+  // shown while it matches the selected event, so a slow response for a
+  // previous chip can never replace the current one.
+  const [card, setCard] = useState<{ key: string; data: CardData } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; notFound: boolean } | null>(null);
+  const [cardAttempt, setCardAttempt] = useState(0);
+  const requestToken = useRef(0);
 
   useEffect(() => {
-    async function loadEvents() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
       try {
-        const res = await fetch("/api/events");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const list: EventOption[] = Array.isArray(data) ? data : [];
-        setEvents(list);
-        if (list.length > 0) setSelectedEventId(list[0].id);
-        else setLoading(false);
+        const [upcomingRes, pastRes] = await Promise.all([
+          fetch("/api/events", { signal }),
+          fetch("/api/events/archive?limit=10", { signal }).catch(() => null),
+        ]);
+        if (!upcomingRes.ok) throw new Error(`HTTP ${upcomingRes.status}`);
+        const upcoming: unknown = await upcomingRes.json();
+        let past: unknown = [];
+        if (pastRes?.ok) {
+          const body: unknown = await pastRes.json().catch(() => null);
+          past = Array.isArray(body) ? body : (body as { events?: unknown } | null)?.events ?? [];
+        }
+        if (signal.aborted) return;
+        const list: EventOption[] = Array.isArray(upcoming) ? (upcoming as EventOption[]) : [];
+        const seen = new Set(list.map((e) => e.id));
+        const pastList = (Array.isArray(past) ? (past as EventOption[]) : [])
+          .filter((e) => !seen.has(e.id))
+          .map((e) => ({ id: e.id, name: e.name, date: e.date, past: true }));
+        setEvents([...list, ...pastList]);
+        setEventsFailed(false);
       } catch {
-        setError("events");
-        setLoading(false);
+        if (!signal.aborted) setEventsFailed(true);
       }
     }
-    loadEvents();
+    load();
+    return () => controller.abort();
   }, [eventsAttempt]);
 
+  const selectedEventId = eventParam ?? events?.[0]?.id ?? null;
+  const requestKey = selectedEventId === null ? null : `${selectedEventId}:${cardAttempt}`;
+
   useEffect(() => {
-    if (!selectedEventId) return;
-    async function loadPredictions() {
-      try {
-        const res = await fetch(`/api/predictions/${selectedEventId}`);
-        if (!res.ok) throw new Error("predictions fetch failed");
+    if (selectedEventId === null || requestKey === null) return;
+    const mine = ++requestToken.current;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && mine === requestToken.current;
+    fetch(`/api/predictions/${selectedEventId}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (res.status === 404) {
+          if (current()) setFailure({ key: requestKey, notFound: true });
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        setFights(Array.isArray(data?.fights) ? data.fights : []);
-        setPredictions(Array.isArray(data?.predictions) ? data.predictions : []);
-        setCritics(Array.isArray(data?.critics) ? data.critics : []);
-      } catch {
-        setError("predictions");
-        setFights([]);
-        setPredictions([]);
-        setCritics([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadPredictions();
-  }, [selectedEventId, predictionsAttempt]);
+        if (!current()) return;
+        setCard({
+          key: requestKey,
+          data: {
+            event: data?.event ?? null,
+            fights: Array.isArray(data?.fights) ? data.fights : [],
+            predictions: Array.isArray(data?.predictions) ? data.predictions : [],
+            critics: Array.isArray(data?.critics) ? data.critics : [],
+          },
+        });
+      })
+      .catch(() => {
+        if (current()) setFailure({ key: requestKey, notFound: false });
+      });
+    return () => controller.abort();
+  }, [selectedEventId, requestKey]);
 
   function selectEvent(id: number) {
     if (id === selectedEventId) return;
-    setLoading(true);
-    setError(null);
-    setSelectedEventId(id);
+    setQuery({ event: String(id) }, "replace");
   }
 
-  // Retry whichever request failed: the event list, or the selected card's predictions.
-  function refetch() {
-    setLoading(true);
-    setError(null);
-    if (selectedEventId) setPredictionsAttempt((n) => n + 1);
-    else setEventsAttempt((n) => n + 1);
+  function retry() {
+    if (eventsFailed) {
+      setEventsFailed(false);
+      setEventsAttempt((n) => n + 1);
+    } else {
+      setCardAttempt((n) => n + 1);
+    }
   }
 
-  function getCriticPick(
-    fightId: number,
-    criticName: string
-  ): "A" | "B" | null {
-    const pred = predictions.find(
-      (p) => p.fight_id === fightId && p.source_name === criticName
-    );
+  const loaded = card && card.key === requestKey ? card.data : null;
+  const cardFailure = failure && failure.key === requestKey ? failure : null;
+
+  // A deep-linked event that is not in the list (an older card) still gets a chip.
+  const chips: EventOption[] = events ? [...events] : [];
+  if (
+    loaded?.event &&
+    selectedEventId !== null &&
+    !chips.some((e) => e.id === selectedEventId)
+  ) {
+    chips.push({
+      id: loaded.event.id,
+      name: loaded.event.name,
+      date: loaded.event.date,
+      past: loaded.event.isPast,
+    });
+  }
+
+  const fights = loaded?.fights ?? [];
+  const predictions = loaded?.predictions ?? [];
+  const critics = loaded?.critics ?? [];
+  const selectedEvent =
+    loaded?.event ?? chips.find((e) => e.id === selectedEventId) ?? null;
+  const decided = fights.filter((f) => f.winner_id != null);
+  const showResults = decided.length > 0;
+
+  function pickOf(fight: FightSummary, criticName: string): PredictionData | undefined {
+    return predictions.find((p) => p.fight_id === fight.id && p.source_name === criticName);
+  }
+
+  function getCriticPick(fight: FightSummary, criticName: string): "A" | "B" | null {
+    const pred = pickOf(fight, criticName);
     if (!pred) return null;
-    const fight = fights.find((f) => f.id === fightId);
-    if (!fight) return null;
     return pred.picked_fighter_id === fight.fighter_a_id ? "A" : "B";
   }
 
@@ -124,33 +306,41 @@ export default function CriticsHubPage() {
     return { winner: "split", aCount, bCount };
   }
 
-  const selectedEvent = events.find((e) => e.id === selectedEventId);
+  // Per-critic record on this card's decided fights, best first.
+  const scorecard = showResults
+    ? critics
+        .map((name) => {
+          let picks = 0;
+          let correct = 0;
+          for (const f of decided) {
+            const p = pickOf(f, name);
+            if (!p) continue;
+            picks++;
+            if (p.picked_fighter_id === f.winner_id) correct++;
+          }
+          return { name, picks, correct };
+        })
+        .filter((s) => s.picks > 0)
+        .sort((a, b) => b.correct / b.picks - a.correct / a.picks || b.picks - a.picks || a.name.localeCompare(b.name))
+    : [];
+
+  const loading =
+    !eventsFailed && (events === null || (selectedEventId !== null && !loaded && !cardFailure));
 
   return (
-    <div>
-      <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
-        <div>
-          <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
-            [ CONSENSUS ]
-          </div>
-          <h1 className="font-display text-display-lg text-white mt-1">
-            CRITICS HUB
-          </h1>
-        </div>
-        <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] text-right">
-          EXPERT PICKS<br />SIDE BY SIDE
-        </div>
-      </div>
-
-      {events.length > 0 && (
+    <div data-loaded-event={loaded?.event?.id ?? undefined}>
+      {chips.length > 0 && (
         <div className="mb-8 flex flex-wrap gap-2">
-          {events.map((ev) => {
+          {chips.map((ev) => {
             const active = ev.id === selectedEventId;
             return (
               <button
                 key={ev.id}
+                data-event-id={ev.id}
+                type="button"
+                aria-pressed={active}
                 onClick={() => selectEvent(ev.id)}
-                className={`px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
+                className={`max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
                     ? "bg-ufc-red border-ufc-red text-white"
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
@@ -158,6 +348,7 @@ export default function CriticsHubPage() {
               >
                 <div className="font-bold">{ev.name.toUpperCase()}</div>
                 <div className="text-label-sm opacity-80">
+                  {ev.past ? "RESULTS · " : ""}
                   {formatDate(ev.date)}
                 </div>
               </button>
@@ -166,23 +357,29 @@ export default function CriticsHubPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="py-8">
-          <Skeleton kind="card" count={3} />
-        </div>
-      ) : error === "events" ? (
+      {eventsFailed ? (
         <ErrorState
           title="Couldn't load critics"
           body="The events API returned an error."
-          retry={refetch}
+          retry={retry}
         />
-      ) : error === "predictions" ? (
+      ) : loading ? (
+        <div className="py-8">
+          <Skeleton kind="card" count={3} />
+        </div>
+      ) : cardFailure?.notFound ? (
+        <EmptyState
+          label="EVENT NOT FOUND"
+          title="No such card"
+          body="That event is not in the database. Pick a card above."
+        />
+      ) : cardFailure ? (
         <ErrorState
           title="Couldn't load critics"
           body="The predictions API returned an error."
-          retry={refetch}
+          retry={retry}
         />
-      ) : events.length === 0 ? (
+      ) : selectedEventId === null ? (
         <EmptyState
           label="NO EVENTS"
           title="No cards to compare"
@@ -210,11 +407,47 @@ export default function CriticsHubPage() {
                   {selectedEvent.name}
                 </div>
                 <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] mt-1">
+                  {showResults ? "RESULTS · " : ""}
                   {critics.length} CRITIC{critics.length === 1 ? "" : "S"} ·{" "}
                   {fights.length} FIGHT{fights.length === 1 ? "" : "S"}
                 </div>
               </div>
               <div className="section-rule-line-gold" />
+            </div>
+          )}
+
+          {scorecard.length > 0 && (
+            <div className="mb-5">
+              <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] mb-2">
+                CRITIC SCORECARD · {decided.length} DECIDED
+              </div>
+              <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 border-t border-l border-ufc-border-soft">
+                {scorecard.map((s) => {
+                  const rate = s.correct / s.picks;
+                  return (
+                    <li
+                      key={s.name}
+                      className="px-3 py-2 border-r border-b border-ufc-border-soft min-w-0"
+                    >
+                      <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
+                        {s.name.toUpperCase()}
+                      </div>
+                      <div className="flex items-baseline gap-2 mt-0.5">
+                        <span
+                          className={`font-display text-display-sm ${
+                            rate >= 0.6 ? "text-ufc-teal" : rate < 0.5 ? "text-ufc-red" : "text-white"
+                          }`}
+                        >
+                          {Math.round(rate * 100)}%
+                        </span>
+                        <span className="font-mono text-label-sm text-ufc-gray-1 tabular-nums">
+                          {s.correct}/{s.picks}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
 
@@ -224,6 +457,23 @@ export default function CriticsHubPage() {
               const total = consensus.aCount + consensus.bCount;
               const aPct = total ? (consensus.aCount / total) * 100 : 50;
               const bPct = total ? (consensus.bCount / total) * 100 : 50;
+              const winnerSide: "A" | "B" | null =
+                fight.winner_id == null
+                  ? null
+                  : fight.winner_id === fight.fighter_a_id
+                    ? "A"
+                    : fight.winner_id === fight.fighter_b_id
+                      ? "B"
+                      : null;
+              const result = resultLabel(fight);
+              // Past fights colour the winner; upcoming fights the consensus side.
+              const highlight = winnerSide ?? (fight.winner_id == null ? consensus.winner : null);
+              const nameClass = (side: "A" | "B") =>
+                highlight === side
+                  ? "text-ufc-teal"
+                  : winnerSide
+                    ? "text-ufc-gray-1"
+                    : "text-white";
 
               return (
                 <div
@@ -233,27 +483,34 @@ export default function CriticsHubPage() {
                   {/* Matchup header */}
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 border-b border-ufc-border-soft">
                     <div
-                      className={`text-right font-display text-display-sm tracking-wide uppercase ${
-                        consensus.winner === "A"
-                          ? "text-ufc-teal"
-                          : "text-white"
-                      }`}
+                      className={`text-right font-display text-display-sm tracking-wide uppercase ${nameClass("A")}`}
                     >
                       {fight.fighter_a_name}
+                      {winnerSide === "A" && <span className="sr-only"> (winner)</span>}
                     </div>
                     <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
                       VS
                     </div>
                     <div
-                      className={`text-left font-display text-display-sm tracking-wide uppercase ${
-                        consensus.winner === "B"
-                          ? "text-ufc-teal"
-                          : "text-white"
-                      }`}
+                      className={`text-left font-display text-display-sm tracking-wide uppercase ${nameClass("B")}`}
                     >
                       {fight.fighter_b_name}
+                      {winnerSide === "B" && <span className="sr-only"> (winner)</span>}
                     </div>
                   </div>
+
+                  {(winnerSide || result) && (
+                    <div className="px-4 py-2 border-b border-ufc-border-soft font-mono text-label-sm tracking-[2px] text-center">
+                      {winnerSide && (
+                        <span className="text-ufc-teal font-bold">
+                          WINNER:{" "}
+                          {(winnerSide === "A" ? fight.fighter_a_name : fight.fighter_b_name).toUpperCase()}
+                        </span>
+                      )}
+                      {winnerSide && result && <span className="text-ufc-gray-2"> · </span>}
+                      {result && <span className="text-ufc-gray-1">{result}</span>}
+                    </div>
+                  )}
 
                   {/* Consensus bar */}
                   <div className="px-4 py-2.5 border-b border-ufc-border-soft">
@@ -289,10 +546,10 @@ export default function CriticsHubPage() {
                     </div>
                   </div>
 
-                  {/* Per-critic picks — only critics who actually picked */}
+                  {/* Per-critic picks, only critics who actually picked */}
                   {(() => {
                     const pickers = critics
-                      .map((c) => ({ name: c, pick: getCriticPick(fight.id, c) }))
+                      .map((c) => ({ name: c, pick: getCriticPick(fight, c) }))
                       .filter((p) => p.pick !== null);
 
                     if (pickers.length === 0) {
@@ -305,25 +562,54 @@ export default function CriticsHubPage() {
 
                     return (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
-                        {pickers.map(({ name, pick }) => (
-                          <div
-                            key={name}
-                            className="px-3 py-2.5 border-r border-b border-ufc-border-soft"
-                          >
-                            <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
-                              {name.toUpperCase()}
-                            </div>
+                        {pickers.map(({ name, pick }) => {
+                          const hit = winnerSide ? pick === winnerSide : null;
+                          const pickColour =
+                            hit === null
+                              ? pick === "A"
+                                ? "text-ufc-teal"
+                                : "text-ufc-red"
+                              : hit
+                                ? "text-ufc-teal"
+                                : "text-ufc-gray-1";
+                          return (
                             <div
-                              className={`font-display text-body-sm tracking-wide uppercase mt-0.5 truncate ${
-                                pick === "A" ? "text-ufc-teal" : "text-ufc-red"
-                              }`}
+                              key={name}
+                              className="px-3 py-2.5 border-r border-b border-ufc-border-soft"
+                              data-pick-result={hit === null ? undefined : hit ? "hit" : "miss"}
                             >
-                              {pick === "A"
-                                ? fight.fighter_a_name
-                                : fight.fighter_b_name}
+                              <div className="font-mono text-label-sm text-ufc-gray-2 truncate">
+                                {name.toUpperCase()}
+                              </div>
+                              {hit === null ? (
+                                <div
+                                  className={`font-display text-body-sm tracking-wide uppercase mt-0.5 truncate ${pickColour}`}
+                                >
+                                  {pick === "A"
+                                    ? fight.fighter_a_name
+                                    : fight.fighter_b_name}
+                                </div>
+                              ) : (
+                                <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
+                                  <span
+                                    className={`font-mono text-body-sm font-bold shrink-0 ${hit ? "text-ufc-teal" : "text-ufc-red"}`}
+                                    aria-hidden="true"
+                                  >
+                                    {hit ? "✓" : "✗"}
+                                  </span>
+                                  <span className="sr-only">{hit ? "Correct: " : "Wrong: "}</span>
+                                  <span
+                                    className={`font-display text-body-sm tracking-wide uppercase truncate min-w-0 ${pickColour}`}
+                                  >
+                                    {pick === "A"
+                                      ? fight.fighter_a_name
+                                      : fight.fighter_b_name}
+                                  </span>
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     );
                   })()}
@@ -334,5 +620,22 @@ export default function CriticsHubPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function CriticsHubPage() {
+  return (
+    <Suspense
+      fallback={
+        <div>
+          <PageHeader />
+          <div className="py-8">
+            <Skeleton kind="card" count={3} />
+          </div>
+        </div>
+      }
+    >
+      <CriticsHub />
+    </Suspense>
   );
 }
