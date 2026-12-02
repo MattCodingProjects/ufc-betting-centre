@@ -32,6 +32,9 @@ and updates it before ending.
   - Scraper review: 3 important (partial Reddit outage wipes posts; one critic source failing deletes the other's picks; no overall deadline vs the 600 s refresh step timeout), 2 severe pre-existing (event renames create duplicate upcoming events; replaced bouts never removed), nits (0.50 pick double counted in accuracy, tests lock in wipe behaviour, ChunkedEncodingError not retried, diacritic-slug fighters never re-fetched). Fixer agent launched for all of these.
   - Deferred to owner (needs live markup): `fix_name` in scrape_events.py mangles "McGregor" to "Mc Gregor" and cannot split "Reinierde Ridder"; fixing changes fighter name keys and needs a migration. Also verify winner detection assumes blue corner listed first on ufc.com.
 
+  - UI review: 4 important (parlay legs revert to PENDING after 7 days; accuracy double counts 0.5 picks; /events/999 shows ErrorState instead of not-found; FightRow fighter B misaligned below md), 6 nits (refresh swaps list for skeletons; label tokens missing font-mono/uppercase; H1 sizes and leftover hard-coded sizes; missing EmptyStates; Skeleton lacks reduced-motion and screen reader text). UI fixer launched.
+  - Left for owner (design decisions): FightRow uses ufc-green for favoured % while fight page and critics use teal (owner's own ecd5ff5); fighter tiles scale and shadow on hover, which the spec's card recipe forbids.
+
 ## Backlog (app bugs found while seeding, for stage 4)
 
 1. Fight page back link always reads "EVENT": `src/app/events/[eventId]/fights/[fightId]/page.tsx:111` reads `data.event` that the fight API never returns.
