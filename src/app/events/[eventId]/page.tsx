@@ -74,8 +74,7 @@ function resultLabelFor(f: FightData, { detail }: { detail: boolean }): string |
   return isResolved(f) ? "FINAL" : null;
 }
 
-/** Result props for FightRow; empty for a fight shown as upcoming. */
-// Best positive model edge on an upcoming fight, for FightRow's EDGE chip.
+/** Best positive model edge on an upcoming fight, for FightRow's EDGE chip. */
 function edgePropsFor(f: FightData, resultsMode: boolean) {
   if (resultsMode) return {};
   const a = f.fighter_a_edge ?? null;
@@ -85,6 +84,7 @@ function edgePropsFor(f: FightData, resultsMode: boolean) {
   return { edge: best, edgeSide: (a === best ? "a" : "b") as "a" | "b" };
 }
 
+/** Result props for FightRow; empty for a fight shown as upcoming. */
 function resultPropsFor(
   f: FightData,
   resultsMode: boolean,
