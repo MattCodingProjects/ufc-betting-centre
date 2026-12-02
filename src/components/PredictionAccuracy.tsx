@@ -9,9 +9,10 @@ type State =
   | { kind: "error" }
   | { kind: "ready"; data: Pick<AccuracyDetail, "accuracy" | "correct" | "total" | "brier"> };
 
-// Every line below has a fixed height in all three states (loading, error,
-// ready), so the panel never changes size when the data arrives and the
-// content under it does not jump.
+// Every line below has the same minimum height in all three states (loading,
+// error, ready), so at default text spacing the panel never changes size when
+// the data arrives and the content under it does not jump. Minimums, not fixed
+// heights, so user text spacing can grow a line instead of overlapping the next.
 const SHIMMER =
   "bg-[linear-gradient(90deg,#1f1f1f_0%,#333_50%,#1f1f1f_100%)] bg-[length:200%_100%] animate-[skeleton_1.4s_linear_infinite] motion-reduce:animate-none";
 
@@ -66,7 +67,7 @@ export default function PredictionAccuracy() {
         <div id="ai-accuracy-label" className="font-mono text-label-sm text-ufc-gold">
           AI PREDICTION ACCURACY
         </div>
-        <div className="h-[102px] mt-1 flex items-end">
+        <div className="min-h-[103px] mt-1 flex items-end">
           {loading ? (
             <>
               <span className="sr-only" role="status">
@@ -81,13 +82,13 @@ export default function PredictionAccuracy() {
             </div>
           )}
         </div>
-        <div className="font-mono text-label-sm text-ufc-gray-1 mt-2 h-[14px]">
+        <div className="font-mono text-label-sm text-ufc-gray-1 mt-2 min-h-[14px]">
           {loading ? <Placeholder className="h-[14px] w-[180px] max-w-full" /> : brierLine}
         </div>
       </div>
       <div className="bg-ufc-darker p-6 flex flex-col justify-center">
         <div className="font-mono text-label-sm text-ufc-gray-2">FIGHTS RESOLVED</div>
-        <div className="h-[58px] mt-1 flex items-end">
+        <div className="min-h-[58px] mt-1 flex items-end">
           {loading ? (
             <Placeholder className="h-[50px] w-[120px]" />
           ) : (
@@ -97,7 +98,7 @@ export default function PredictionAccuracy() {
             </div>
           )}
         </div>
-        <div className="font-mono text-label-sm text-ufc-gray-2 mt-2 h-[14px]">
+        <div className="font-mono text-label-sm text-ufc-gray-2 mt-2 min-h-[14px]">
           {loading ? (
             <Placeholder className="h-[14px] w-[160px] max-w-full" />
           ) : !data ? (
@@ -108,7 +109,7 @@ export default function PredictionAccuracy() {
             `${data.correct} CORRECT · ${data.total - data.correct} MISSED`
           )}
         </div>
-        <div className="mt-3 h-[17px]">
+        <div className="mt-3 min-h-[17px] text-label-md">
           <Link
             href="/accuracy"
             className="font-mono text-label-md text-white hover:text-ufc-gold transition-colors duration-fast ease-mech"

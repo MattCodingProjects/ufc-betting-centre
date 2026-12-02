@@ -29,12 +29,14 @@ const BET_TYPE_LABELS: Record<string, string> = {
 };
 
 /*
- * Every row has the same height at a given width (single-line, truncated
- * text), so the loading block can reserve exactly the height of a full
- * board: ROW_H per row plus the list gap. Below md a row is two lines of
- * names plus a 3 x 2 metric grid; from lg up it is one line.
+ * At default text spacing every row has the same height at a given width,
+ * so the loading block can reserve exactly the height of a full board:
+ * ROW_H per row plus the list gap. Below md a row is two lines of names
+ * plus a 3 x 2 metric grid; from lg up it is one line. Rows use a minimum
+ * height, not a fixed one, so user text spacing can grow them instead of
+ * clipping the text.
  */
-const ROW_CLASS = "h-[148px] lg:h-[64px]";
+const ROW_CLASS = "min-h-[148px] lg:min-h-[64px]";
 const LIST_GAP = "flex flex-col gap-2";
 
 function reservedHeight(rows: number): { base: string; lg: string } {
@@ -137,7 +139,7 @@ function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; set
     <li>
       <Link
         href={`/events/${spot.eventId}/fights/${spot.fightId}`}
-        className={`${ROW_CLASS} block overflow-hidden border border-ufc-border bg-ufc-dark px-4 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red`}
+        className={`${ROW_CLASS} block border border-ufc-border bg-ufc-dark px-4 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red`}
       >
         <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] lg:grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2 items-center">
           <span className="font-mono text-label-sm text-ufc-gray-2 self-start lg:self-center">
