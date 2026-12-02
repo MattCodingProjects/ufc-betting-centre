@@ -4,9 +4,12 @@ Tapology is intentionally skipped: their public consensus picks are not
 visible until after the event closes for community voting, so they have
 no value for predicting upcoming fights.
 
-Writes predictions rows with source_type='critic'. For each event the old
-critic rows are replaced in one transaction, and only when at least one
-source was reached, so an outage does not wipe existing picks.
+Writes predictions rows with source_type='critic'. Rows are replaced per
+source (see SOURCE_ROW_FILTERS): a source's old rows for the event are
+deleted and its new rows inserted only when that source was reached AND
+returned at least one pick. A source that failed (e.g. BetMMA answering 503)
+or came back empty (a bot-check page, no article yet) keeps its existing
+rows, and rows from any other source are never touched.
 """
 
 import logging
@@ -435,22 +438,39 @@ def event_fights(db, event_id):
     return [dict(r) for r in rows]
 
 
-def replace_critic_rows(db, fight_ids, rows):
-    """Replace the critic predictions of the given fights in one transaction."""
+# source label -> SQL condition matching the source_name values that source
+# writes (see parse_betmma_tips and parse_mmajunkie_article).
+SOURCE_ROW_FILTERS = {
+    "betmma": "source_name LIKE 'BetMMA:%'",
+    "junkie": (
+        "(source_name LIKE 'Junkie:%' "
+        "OR source_name IN ('MMA Junkie Readers', 'MMA Junkie Staff Consensus'))"
+    ),
+}
+
+
+def replace_critic_rows(db, fight_ids, rows_by_source):
+    """Replace, per source, the critic predictions of the given fights.
+
+    rows_by_source maps a SOURCE_ROW_FILTERS label to that source's new rows.
+    Only the listed sources lose their old rows; everything happens in one
+    transaction.
+    """
     with atomic(db):
-        if fight_ids:
-            placeholders = ",".join("?" * len(fight_ids))
-            db.execute(
-                f"DELETE FROM predictions WHERE source_type='critic' "
-                f"AND fight_id IN ({placeholders})",
-                list(fight_ids),
+        for label, rows in rows_by_source.items():
+            if fight_ids:
+                placeholders = ",".join("?" * len(fight_ids))
+                db.execute(
+                    f"DELETE FROM predictions WHERE source_type='critic' "
+                    f"AND {SOURCE_ROW_FILTERS[label]} AND fight_id IN ({placeholders})",
+                    list(fight_ids),
+                )
+            db.executemany(
+                "INSERT INTO predictions "
+                "(fight_id, source_type, source_name, picked_fighter_id, confidence, reasoning) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                rows,
             )
-        db.executemany(
-            "INSERT INTO predictions "
-            "(fight_id, source_type, source_name, picked_fighter_id, confidence, reasoning) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            rows,
-        )
 
 
 def scrape_critics(db=None, client=None):
@@ -471,15 +491,22 @@ def scrape_critics(db=None, client=None):
                 stats.record("skipped")
                 continue
 
-            rows, reached = [], 0
+            rows_by_source, reached = {}, 0
             for label, fetch in (("betmma", sources.betmma_rows), ("junkie", sources.mmajunkie_rows)):
                 try:
-                    rows.extend(fetch(event, fights))
+                    rows = dedupe_rows(fetch(event, fights))
                     reached += 1
                 except FetchError as e:
-                    log.warning("%s: fetch failed: %s", label, e)
+                    log.warning("%s: fetch failed: %s; keeping its existing picks", label, e)
+                    continue
                 except Exception:
-                    log.exception("%s: unexpected error", label)
+                    log.exception("%s: unexpected error; keeping its existing picks", label)
+                    continue
+                if rows:
+                    rows_by_source[label] = rows
+                else:
+                    log.warning("%s: reached but no picks parsed for %r; keeping its existing picks",
+                                label, event["name"])
             source_ok += reached
             source_failed += 2 - reached
 
@@ -487,17 +514,20 @@ def scrape_critics(db=None, client=None):
                 log.warning("no source reachable for %r; keeping existing critic picks", event["name"])
                 stats.record("failed")
                 continue
+            if not rows_by_source:
+                stats.record("unchanged")
+                continue
 
-            rows = dedupe_rows(rows)
             try:
-                replace_critic_rows(db, [f["id"] for f in fights], rows)
+                replace_critic_rows(db, [f["id"] for f in fights], rows_by_source)
             except Exception:
                 log.exception("failed to save critic picks for %r", event["name"])
                 stats.record("failed")
                 continue
-            stats.inserted += len(rows)
+            n_rows = sum(len(r) for r in rows_by_source.values())
+            stats.inserted += n_rows
             stats.record("updated")  # one event refreshed
-            log.info("inserted %d critic rows", len(rows))
+            log.info("inserted %d critic rows (%s)", n_rows, ", ".join(sorted(rows_by_source)))
     finally:
         if own_db:
             db.close()

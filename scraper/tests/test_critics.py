@@ -113,13 +113,55 @@ def test_run_is_idempotent(db, fixture_text):
     assert _count(db) == 7
 
 
-def test_one_source_down_still_refreshes(db, fixture_text):
+def _by_source(db):
+    rows = db.execute(
+        "SELECT source_name, COUNT(*) FROM predictions WHERE source_type='critic' "
+        "GROUP BY source_name ORDER BY source_name").fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+def test_one_source_down_refreshes_the_other_and_keeps_its_rows(db, fixture_text):
     _seed(db)
+    sc.scrape_critics(db=db, client=FakeClient(_routes(fixture_text)))
+    before = _by_source(db)
+    assert any(k.startswith("BetMMA:") for k in before)
+    assert any(k.startswith("Junkie:") for k in before)
+
+    # BetMMA answers 503: its existing picks must survive, MMA Junkie is
+    # still refreshed.
     routes = _routes(fixture_text)
-    routes[sc.DDG_URL] = FetchError(sc.DDG_URL, "HTTP 403", 403)
+    routes[sc.BETMMA_TIPS_URL.format(event_id=4242)] = FetchError("u", "HTTP 503", 503)
     stats = sc.scrape_critics(db=db, client=FakeClient(routes))
     assert stats.finish(sc.log) == 0
-    assert _count(db) == 2
+    assert _by_source(db) == before
+
+    # And the other way round: the Junkie search is blocked.
+    routes = _routes(fixture_text)
+    routes[sc.DDG_URL] = FetchError(sc.DDG_URL, "HTTP 403", 403)
+    assert sc.scrape_critics(db=db, client=FakeClient(routes)).finish(sc.log) == 0
+    assert _by_source(db) == before
+
+
+def test_reached_source_with_no_rows_keeps_existing_rows(db, fixture_text):
+    _seed(db)
+    sc.scrape_critics(db=db, client=FakeClient(_routes(fixture_text)))
+    before = _by_source(db)
+    # BetMMA serves a bot-check page: reached, but nothing parsed.
+    routes = _routes(fixture_text)
+    routes[sc.BETMMA_TIPS_URL.format(event_id=4242)] = "<html>Just a moment...</html>"
+    assert sc.scrape_critics(db=db, client=FakeClient(routes)).finish(sc.log) == 0
+    assert _by_source(db) == before
+
+
+def test_other_critic_sources_are_not_touched(db, fixture_text):
+    eid = _seed(db)
+    fight = db.execute("SELECT id, fighter_a_id FROM fights WHERE event_id = ? LIMIT 1",
+                       (eid,)).fetchone()
+    db.execute(
+        "INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id) "
+        "VALUES (?, 'critic', 'Hand Entered', ?)", (fight[0], fight[1]))
+    sc.scrape_critics(db=db, client=FakeClient(_routes(fixture_text)))
+    assert _by_source(db)["Hand Entered"] == 1
 
 
 def test_total_outage_keeps_existing_picks(db, fixture_text):
