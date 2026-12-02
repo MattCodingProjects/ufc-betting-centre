@@ -151,8 +151,11 @@ export function parsePick(ref: PickRef, sides: FightSides): ParsedPick | null {
 
 /**
  * The opposite of a pick in the same market, as a label, or null when it
- * has no obvious inverse. Used by the options API to offer the other side
- * of Claude's rounds recommendations.
+ * has no obvious inverse. Only single-condition picks are inverted (rounds
+ * over/under, distance): the inverse of a combined pick such as
+ * "X ML + Over 1.5 rounds" is not "X ML + Under 1.5 rounds", so combined
+ * picks get null. Used by the options API to offer the other side of
+ * Claude's rounds and distance recommendations.
  */
 export function inversePick(pick: string): string | null {
   const lower = pick.toLowerCase();
@@ -174,16 +177,6 @@ export function inversePick(pick: string): string | null {
   const underMatch = pick.match(/^under\s+([\d.]+)(\s+rounds?)?$/i);
   if (underMatch) {
     return `Over ${underMatch[1]}${underMatch[2] ?? ""}`;
-  }
-
-  // Inline "Over N.5" / "Under N.5" embedded in longer text
-  const overInline = pick.match(/\bover\s+([\d.]+)\b/i);
-  if (overInline && !pick.match(/under/i)) {
-    return pick.replace(/\bover\s+([\d.]+)\b/i, `Under ${overInline[1]}`);
-  }
-  const underInline = pick.match(/\bunder\s+([\d.]+)\b/i);
-  if (underInline && !pick.match(/over/i)) {
-    return pick.replace(/\bunder\s+([\d.]+)\b/i, `Over ${underInline[1]}`);
   }
 
   // Generic Yes/No

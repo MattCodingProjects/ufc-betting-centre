@@ -13,6 +13,12 @@ interface Market {
   confidence: number;
   source: string;
 }
+interface FightSides {
+  fighterAId: number;
+  fighterAName: string;
+  fighterBId: number;
+  fighterBName: string;
+}
 interface FightOptions {
   fightId: number;
   eventId: number;
@@ -57,6 +63,25 @@ describe("GET /api/parlay/options", () => {
       expect(inv.source).toBe("Inverse of Claude recommendation");
       expect(inv.label).not.toBe(base!.label);
       expect(inv.confidence).toBeCloseTo(Math.max(0.01, Math.min(0.99, 1 - base!.confidence)), 10);
+    }
+  });
+
+  it("offers no inverse for combined or method picks", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const { parsePick } = await import("@/lib/parlay");
+    const res = await callRoute<(FightOptions & FightSides)[]>(GET, "/api/parlay/options");
+    const recs = res.body.flatMap((f) =>
+      f.markets.filter((m) => /^rec-\d+$/.test(m.id)).map((m) => ({ f, m, pick: parsePick({ label: m.label }, f) }))
+    );
+    const combined = recs.filter((r) => r.pick?.kind === "all" || r.pick?.kind === "method");
+    // The seed has combined "X ML + Over 1.5 rounds" picks; none may get an inverse.
+    expect(combined.some((r) => r.pick?.kind === "all")).toBe(true);
+    for (const { f, m } of combined) {
+      expect(f.markets.find((x) => x.id === `${m.id}-inv`), `inverse of ${m.label}`).toBeUndefined();
+    }
+    for (const inv of res.body.flatMap((f) => f.markets.filter((m) => m.id.endsWith("-inv")).map((m) => ({ f, m })))) {
+      const pick = parsePick({ label: inv.m.label }, inv.f);
+      expect(pick?.kind === "rounds" || pick?.kind === "distance", inv.m.label).toBe(true);
     }
   });
 

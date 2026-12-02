@@ -56,11 +56,12 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   height and reach (parsed from feet and inches, inches or cm), age, record,
   win % and the stat advantages each fighter holds.
 - **Parlay builder** (`/parlay`): build a slip from upcoming fights (AI
-  moneyline sides, Claude's recommended bets and the inverse of invertible
-  ones). Each leg takes its latest recorded price, which you can edit
-  (American or decimal). The slip shows the combined price and probability,
-  payout, EV and a Kelly stake from the value panel's bankroll settings, and
-  is kept in localStorage.
+  moneyline sides, Claude's recommended bets and the inverse of
+  single-condition rounds and distance picks; combined picks such as
+  "X ML + Over 1.5 rounds" have no inverse). Each leg takes its latest
+  recorded price, which you can edit (American or decimal). The slip shows
+  the combined price and probability, payout, EV and a Kelly stake from the
+  value panel's bankroll settings, and is kept in localStorage.
   - **Blocked legs**: a leg already on the slip, or one that cannot win
     together with a leg on it (both moneyline sides, a pick and its inverse,
     "A by KO/TKO" with "B to win"), is refused when you add it.

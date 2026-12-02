@@ -55,7 +55,8 @@ function toIso(sqliteUtc: string): string {
  *
  * Fights of current events with the markets a parlay leg can be built
  * from: both moneyline sides (when the AI has a win probability), Claude's
- * recommended bets and the inverse of invertible ones. Each market carries
+ * recommended bets and the inverse of single-condition rounds and distance
+ * picks (never of combined or method picks). Each market carries
  * its odds selection key and the latest recorded price for it (latest by
  * captured_at, then id). Fights without markets are left out.
  */
@@ -182,7 +183,11 @@ async function getParlayOptions() {
         source: "Claude recommendation",
       });
 
-      const inverse = inversePick(bet.pick);
+      // Only single-condition picks have a complement priced at 1 - conf;
+      // combined ("X ML + Over 1.5 rounds") and method picks get no inverse.
+      const parsed = parsePick({ label: bet.pick }, sides);
+      const invertible = parsed !== null && (parsed.kind === "rounds" || parsed.kind === "distance");
+      const inverse = invertible ? inversePick(bet.pick) : null;
       if (inverse) {
         push({
           id: `rec-${bet.id}-inv`,

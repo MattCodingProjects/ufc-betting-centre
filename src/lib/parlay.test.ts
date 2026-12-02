@@ -279,6 +279,12 @@ describe("inversePick and selectionKey", () => {
     expect(inversePick("Ashcombe by KO/TKO")).toBeNull();
   });
 
+  it("has no inverse for combined picks (swapping one part is not the complement)", () => {
+    expect(inversePick("Greystone ML + Over 1.5 rounds")).toBeNull();
+    expect(inversePick("Ashcombe ML + Under 1.5 rounds")).toBeNull();
+    expect(inversePick("Ashcombe to win and over 2.5 rounds")).toBeNull();
+  });
+
   it("builds the shared odds selection keys", () => {
     expect(selectionKey({ marketId: "ml-23", label: "Valen Ashcombe to win" })).toBe("ml:23");
     expect(selectionKey({ marketId: "rec-2-inv", label: "Fight does NOT go the distance" })).toBe(
