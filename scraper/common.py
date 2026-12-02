@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import config
+from migrate import apply_migrations
 
 LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
@@ -60,8 +61,10 @@ def get_db(path=None, apply_schema=True):
     """Open the SQLite database in autocommit mode.
 
     Writes are grouped with atomic(); nothing is left in an implicit open
-    transaction. The schema uses CREATE ... IF NOT EXISTS so applying it on
-    every connect is idempotent and lets a fresh checkout run any scraper.
+    transaction. The baseline schema uses CREATE ... IF NOT EXISTS so applying
+    it on every connect is idempotent and lets a fresh checkout run any
+    scraper; later schema changes come from database/migrations via
+    migrate.apply_migrations (shared with src/lib/migrate.ts).
     """
     conn = sqlite3.connect(path or config.DB_PATH, timeout=10, isolation_level=None)
     conn.row_factory = sqlite3.Row
@@ -70,30 +73,8 @@ def get_db(path=None, apply_schema=True):
     if apply_schema:
         with open(config.SCHEMA_PATH, encoding="utf-8") as f:
             conn.executescript(f.read())
-        ensure_columns(conn)
+        apply_migrations(conn)
     return conn
-
-
-# Nullable columns the scrapers add to existing tables. They are not in
-# schema.sql because that file is also run on every start by src/lib/db.ts,
-# and ALTER TABLE ADD COLUMN is not idempotent. The dashboard reads these
-# tables with SELECT *, so an extra nullable column is harmless there.
-#   events.source_url: the UFC.com event page URL, a stable key when UFC
-#   renames a Fight Night after its main event changes (scrape_events.py).
-EXTRA_COLUMNS = (("events", "source_url", "TEXT"),)
-
-
-def ensure_columns(conn):
-    """Add EXTRA_COLUMNS that are missing (idempotent, guarded by table_info)."""
-    for table, column, decl in EXTRA_COLUMNS:
-        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if column not in have:
-            try:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-            except sqlite3.OperationalError as e:
-                # Another process added it between the check and the ALTER.
-                if "duplicate column" not in str(e).lower():
-                    raise
 
 
 _savepoint_ids = itertools.count(1)

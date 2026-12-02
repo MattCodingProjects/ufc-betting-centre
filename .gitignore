@@ -47,3 +47,4 @@ scraper/__pycache__/
 scraper/venv/
 .superpowers/
 .env.local
+database/backups/

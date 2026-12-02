@@ -84,3 +84,10 @@ CREATE INDEX IF NOT EXISTS idx_fights_event ON fights(event_id);
 CREATE INDEX IF NOT EXISTS idx_predictions_fight ON predictions(fight_id);
 CREATE INDEX IF NOT EXISTS idx_recommended_bets_fight ON recommended_bets(fight_id);
 CREATE INDEX IF NOT EXISTS idx_social_posts_fight ON social_posts(fight_id);
+
+-- Applied migrations (database/migrations/NNNN_slug.sql). This file is the
+-- frozen baseline; schema changes go into a new migration file.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

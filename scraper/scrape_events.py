@@ -325,7 +325,7 @@ def save_event_card(db, event_id, fights, stats):
 
 # Rows that reference fights(id). The schema has no ON DELETE action and the
 # dashboard opens the database with foreign_keys = ON, so they go first.
-FIGHT_DEPENDENTS = ("predictions", "recommended_bets", "social_posts")
+FIGHT_DEPENDENTS = ("predictions", "recommended_bets", "social_posts", "odds_snapshots")
 
 
 def prune_stale_fights(db, event_id, fights):
