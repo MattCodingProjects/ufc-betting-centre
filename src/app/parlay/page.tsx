@@ -30,6 +30,7 @@ import {
   type ParlayFight,
   type SlipLeg,
 } from "@/lib/parlay";
+import { slipAnnouncement, slipStatusPhrase, slipSummary } from "@/lib/slipAnnouncement";
 
 const RESULTS_POLL_MS = 20_000;
 // Matches the cap enforced by /api/parlay/results.
@@ -91,6 +92,9 @@ export default function ParlayPage() {
   const [error, setError] = useState(false);
   const [legs, setLegs] = useState<SlipLeg[]>([]);
   const [results, setResults] = useState<FightResult[]>([]);
+  // True once the first results response for the slip came back, so the
+  // status it implies on load is not announced as a change.
+  const [resultsReady, setResultsReady] = useState(false);
   const [selectedFightId, setSelectedFightId] = useState<number | null>(null);
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -186,7 +190,10 @@ export default function ParlayPage() {
         });
         if (!r.ok) return;
         const data: FightResult[] = await r.json();
-        if (!cancelled) setResults(data);
+        if (!cancelled) {
+          setResults(data);
+          setResultsReady(true);
+        }
       } catch {
         // ignore transient errors
       }
@@ -232,6 +239,26 @@ export default function ParlayPage() {
       ),
     [graded]
   );
+
+  // Live status for screen readers: an action from a handler ("Leg added.")
+  // and parlay result changes, each followed by the slip as it now stands.
+  const [announcement, setAnnouncement] = useState("");
+  const pendingAnnounce = useRef<string | null>(null);
+  const announcedStatus = useRef<string | null>(null);
+  const resultsWereReady = useRef(false);
+  const statusPhrase = legs.length > 0 ? slipStatusPhrase(combined) : null;
+  const summary = slipSummary(legs.length, combined.decimal, settings.oddsFormat, correlated.size > 0);
+  useEffect(() => {
+    const action = pendingAnnounce.current;
+    pendingAnnounce.current = null;
+    // A result change counts only once the previous render had results, so
+    // the grades the first poll brings in are not read out on load.
+    const statusChanged = resultsWereReady.current && statusPhrase !== announcedStatus.current;
+    announcedStatus.current = statusPhrase;
+    resultsWereReady.current = resultsReady;
+    if (!action && !(statusChanged && statusPhrase)) return;
+    setAnnouncement(slipAnnouncement([action, statusPhrase, summary]));
+  }, [legs, statusPhrase, summary, resultsReady]);
 
   const settled = graded.some((g) => g.grade !== "PENDING");
   const assessment =
@@ -291,11 +318,18 @@ export default function ParlayPage() {
     }
 
     pendingFocus.current = { kind: "fight" };
+    pendingAnnounce.current = "Leg added.";
     setLegs((prev) => [...prev, candidate]);
     setSelectedMarketId(null);
   }
 
   function updateLeg(legId: string, patch: Partial<SlipLeg>) {
+    const n = legs.findIndex((l) => l.legId === legId) + 1;
+    if ("odds" in patch) {
+      pendingAnnounce.current = patch.odds == null ? `Price cleared on leg ${n}.` : `Price changed on leg ${n}.`;
+    } else if ("manual" in patch) {
+      pendingAnnounce.current = patch.manual ? `Leg ${n} marked ${patch.manual}.` : `Leg ${n} unmarked.`;
+    }
     setLegs((prev) => prev.map((l) => (l.legId === legId ? { ...l, ...patch } : l)));
   }
 
@@ -304,11 +338,13 @@ export default function ParlayPage() {
     const i = legs.findIndex((l) => l.legId === legId);
     const next = i >= 0 ? legs[i + 1] : undefined;
     pendingFocus.current = next ? { kind: "remove", legId: next.legId } : { kind: "heading" };
+    pendingAnnounce.current = "Leg removed.";
     setLegs((prev) => prev.filter((l) => l.legId !== legId));
   }
 
   function clearAll() {
     pendingFocus.current = { kind: "fight" };
+    pendingAnnounce.current = "Slip cleared.";
     setLegs([]);
     setAddError(null);
   }
@@ -332,6 +368,9 @@ export default function ParlayPage() {
 
   return (
     <div>
+      <div role="status" aria-atomic="true" className="sr-only" data-testid="slip-status">
+        {announcement}
+      </div>
       <div className="border-b border-ufc-border pb-3.5 mb-6">
         <div className="text-label-sm font-mono text-ufc-gray-2">
           [ TOOL ]
@@ -521,7 +560,7 @@ export default function ParlayPage() {
         )}
 
         {correlated.size > 0 && (
-          <p className="font-mono text-label-sm text-ufc-gold mt-4" role="status">
+          <p className="font-mono text-label-sm text-ufc-gold mt-4">
             SAME-FIGHT LEGS MOVE TOGETHER, SO THE PRODUCT OF THEIR PROBABILITIES IS WRONG. KELLY IS OFF FOR THIS SLIP.
           </p>
         )}
