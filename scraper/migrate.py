@@ -61,8 +61,8 @@ def split_statements(sql):
     Returns the statements with comments removed and whitespace trimmed
     (character for character the same as splitStatements in
     src/lib/migrate.ts); comment-only text is dropped. Each statement must
-    also pass sqlite3.complete_statement, and trailing text without ";" is an
-    error.
+    also pass sqlite3.complete_statement; trailing text without ";" and an
+    unterminated block comment are errors.
     """
     statements = []
     buf = []
@@ -93,7 +93,10 @@ def split_statements(sql):
             i = n if j == -1 else j
         elif sql.startswith("/*", i):
             j = sql.find("*/", i + 2)
-            i = n if j == -1 else j + 2
+            # Without this check the rest of the file would silently vanish.
+            if j == -1:
+                raise ValueError("unterminated block comment")
+            i = j + 2
             buf.append(" ")
         elif c == ";":
             buf.append(c)

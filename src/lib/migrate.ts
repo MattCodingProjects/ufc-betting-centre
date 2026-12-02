@@ -39,7 +39,8 @@ export function listMigrations(dir: string = MIGRATIONS_DIR): MigrationFile[] {
  * Split a migration file into statements on ";" outside quotes and comments.
  * Returns statements with comments removed and whitespace trimmed (the same
  * output as split_statements in scraper/migrate.py); comment-only text is
- * dropped and a trailing statement without ";" is an error.
+ * dropped. A trailing statement without ";" and an unterminated block
+ * comment are errors.
  */
 export function splitStatements(sql: string): string[] {
   const statements: string[] = [];
@@ -67,7 +68,9 @@ export function splitStatements(sql: string): string[] {
       i = j === -1 ? n : j;
     } else if (sql.startsWith("/*", i)) {
       const j = sql.indexOf("*/", i + 2);
-      i = j === -1 ? n : j + 2;
+      // Without this check the rest of the file would silently vanish.
+      if (j === -1) throw new Error("unterminated block comment");
+      i = j + 2;
       buf += " ";
     } else if (c === ";") {
       buf += c;

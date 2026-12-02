@@ -301,6 +301,25 @@ def test_split_statements():
         migrate.split_statements("CREATE TABLE t (a TEXT);\nALTER TABLE t ADD b TEXT\n")
 
 
+def test_split_statements_rejects_unterminated_block_comment(tmp_path):
+    sql = "CREATE TABLE t (a TEXT);\n/* forgot to close\nALTER TABLE t ADD b TEXT;\n"
+    with pytest.raises(ValueError, match="unterminated block comment"):
+        migrate.split_statements(sql)
+    # The runner refuses the file instead of applying only the part before it.
+    d = tmp_path / "migs"
+    d.mkdir()
+    (d / "0001_x.sql").write_text(sql, encoding="utf-8")
+    path = tmp_path / "u.db"
+    conn = connect(path)
+    try:
+        with pytest.raises(ValueError, match="unterminated block comment"):
+            migrate.apply_migrations(conn, str(d))
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 't'").fetchone() is None
+        assert [r[0] for r in conn.execute("SELECT id FROM schema_migrations")] == []
+    finally:
+        conn.close()
+
+
 def test_add_column_regex_variants():
     m = migrate._ADD_COLUMN_RE
     assert m.match("ALTER TABLE fights ADD COLUMN result_round INTEGER;").groups() == (
@@ -393,6 +412,20 @@ def test_parity_broken_migration_rolls_back_in_ts(tmp_path):
     conn = connect(path)
     assert "source_url" not in columns(conn, "events")
     conn.close()
+
+
+@needs_node
+def test_parity_unterminated_block_comment_is_an_error_in_ts(tmp_path):
+    d = tmp_path / "migs"
+    d.mkdir()
+    (d / "0001_x.sql").write_text(
+        "CREATE TABLE t (a TEXT);\n/* forgot to close\nALTER TABLE t ADD b TEXT;\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "u.db"
+    result = run_node("migrate", path, d)
+    assert result == {"error": "unterminated block comment", "inTransaction": False}
+    assert applied_ids(path) == []
 
 
 def test_config_paths_point_at_the_repo_database_dir():
