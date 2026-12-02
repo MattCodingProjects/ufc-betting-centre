@@ -64,7 +64,8 @@ export async function POST() {
             name: step.name,
             status: "success",
           });
-        } catch (error: any) {
+        } catch (err) {
+          const error = err as { message?: string; stderr?: string; stdout?: string };
           const detail = [error.message, error.stderr, error.stdout]
             .filter(Boolean)
             .join("\n");

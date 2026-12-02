@@ -29,7 +29,7 @@ export async function GET(
     )
     .all(eventId);
 
-  const critics = [...new Set((predictions as any[]).map((p) => p.source_name))].sort();
+  const critics = [...new Set((predictions as { source_name: string }[]).map((p) => p.source_name))].sort();
 
   return NextResponse.json({ fights, predictions, critics });
 }

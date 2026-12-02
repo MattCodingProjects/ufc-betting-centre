@@ -13,12 +13,30 @@ import SectionRule from "@/components/SectionRule";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import type {
+  Fight,
+  Fighter,
+  Prediction,
+  RecommendedBet as RecommendedBetRow,
+  SocialPost,
+} from "@/lib/types";
+
+interface FightDetailData {
+  error?: string;
+  fight: Fight;
+  fighterA: Fighter;
+  fighterB: Fighter;
+  predictions: Prediction[];
+  recommendedBets: RecommendedBetRow[];
+  socialPosts: SocialPost[];
+  event?: { name: string };
+}
 
 export default function FightDetailPage() {
   const params = useParams();
   const eventId = params.eventId;
   const fightId = params.fightId;
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<FightDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -38,6 +56,9 @@ export default function FightDetailPage() {
   }, [eventId, fightId]);
 
   useEffect(() => {
+    // Data fetch on mount and when the route params change. The synchronous setLoading(true)/setError(...) inside
+    // matches the initial state here, so it does not cascade a render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
@@ -80,14 +101,14 @@ export default function FightDetailPage() {
     event,
   } = data;
 
-  const aiPrediction = predictions.find((p: any) => p.source_type === "ai");
-  const criticPicks = predictions.filter((p: any) => p.source_type === "critic");
+  const aiPrediction = predictions.find((p) => p.source_type === "ai");
+  const criticPicks = predictions.filter((p) => p.source_type === "critic");
 
   const aiProbA = predictions.find(
-    (p: any) => p.source_type === "ai" && p.picked_fighter_id === fighterA.id
+    (p) => p.source_type === "ai" && p.picked_fighter_id === fighterA.id
   );
   const aiProbB = predictions.find(
-    (p: any) => p.source_type === "ai" && p.picked_fighter_id === fighterB.id
+    (p) => p.source_type === "ai" && p.picked_fighter_id === fighterB.id
   );
 
   const aiPickedFighterId = aiPrediction?.picked_fighter_id ?? null;
@@ -99,7 +120,7 @@ export default function FightDetailPage() {
         : null;
 
   const criticForA = criticPicks.filter(
-    (p: any) => p.picked_fighter_id === fighterA.id
+    (p) => p.picked_fighter_id === fighterA.id
   ).length;
   const criticForB = criticPicks.length - criticForA;
   const criticConsensusName = criticForA >= criticForB ? fighterA.name : fighterB.name;

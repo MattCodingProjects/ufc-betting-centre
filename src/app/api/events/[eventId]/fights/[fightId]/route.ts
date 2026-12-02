@@ -16,7 +16,7 @@ export async function GET(
     return NextResponse.json({ error: "Fight not found" }, { status: 404 });
   }
 
-  const fightData = fight as any;
+  const fightData = fight as { fighter_a_id: number; fighter_b_id: number };
   const fighterA = db.prepare("SELECT * FROM fighters WHERE id = ?").get(fightData.fighter_a_id);
   const fighterB = db.prepare("SELECT * FROM fighters WHERE id = ?").get(fightData.fighter_b_id);
 
