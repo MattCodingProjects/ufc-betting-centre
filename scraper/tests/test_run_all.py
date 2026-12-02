@@ -381,3 +381,62 @@ def test_unreadable_recent_lock_is_held(tmp_path):
     open(path, "w").close()
     assert refresh_lock.acquire(path, "schedule") is None
     assert "unreadable" in refresh_lock.describe(path)
+
+
+def _stale_lock(path, token="old"):
+    with open(path, "w") as f:
+        json.dump({"pid": dead_pid(), "host": socket.gethostname(), "token": token}, f)
+
+
+def test_racing_takers_of_a_stale_lock_never_delete_a_fresh_one(tmp_path, monkeypatch):
+    """B judges the lock stale; right before B removes it, A breaks it and
+    takes a fresh lock. B must leave A's lock in place and back off."""
+    path = str(tmp_path / "a.lock")
+    _stale_lock(path)
+    real_unlink, real_rename = os.unlink, os.rename
+    state = {"a": None, "raced": False}
+
+    def race_first(op):
+        def wrapper(src, *args, **kwargs):
+            if not state["raced"] and os.fspath(src) == path:
+                state["raced"] = True
+                state["a"] = refresh_lock.acquire(path, "refresh")  # A, start to finish
+            return op(src, *args, **kwargs)
+        return wrapper
+
+    monkeypatch.setattr(os, "unlink", race_first(real_unlink))
+    monkeypatch.setattr(os, "rename", race_first(real_rename))
+    b = refresh_lock.acquire(path, "schedule")
+    monkeypatch.undo()
+
+    a = state["a"]
+    assert state["raced"] and a is not None
+    assert b is None
+    found = refresh_lock.read_lock(path)
+    assert found is not None and found[0]["token"] == a.token
+    # No grabbed copies are left behind.
+    assert sorted(os.listdir(tmp_path)) == ["a.lock"]
+    a.release()
+    assert not os.path.exists(path)
+
+
+def test_stale_lock_already_broken_by_someone_else_is_taken(tmp_path, monkeypatch):
+    """B judges the lock stale; another taker deletes it (and releases) before
+    B renames it. B then takes the lock."""
+    path = str(tmp_path / "a.lock")
+    _stale_lock(path)
+    real_rename = os.rename
+    calls = []
+
+    def vanish_then_rename(src, dst):
+        if not calls and os.fspath(src) == path:
+            os.unlink(path)
+        calls.append(src)
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(os, "rename", vanish_then_rename)
+    b = refresh_lock.acquire(path, "schedule")
+    monkeypatch.undo()
+    assert b is not None
+    assert refresh_lock.read_lock(path)[0]["token"] == b.token
+    b.release()

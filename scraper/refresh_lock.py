@@ -14,6 +14,13 @@ with O_CREAT | O_EXCL and holding one JSON object:
 A lock is stale, and the next taker removes it, when the file was last
 touched more than LOCK_STALE_SECONDS ago (holders touch it at every step) or,
 except on Windows, when its pid is no longer running on this host.
+
+Breaking a stale lock is race-free: the taker atomically renames the file to
+a name of its own, `<lock>.stale-<random hex>`, re-reads that file and
+deletes it only when it is the same stale lock it judged (same contents,
+token included, and mtime). When it is not (another taker broke the stale
+lock and took a fresh one in between), the file is put back under the lock
+name and the taker backs off.
 """
 
 import json
@@ -117,11 +124,51 @@ class RefreshLock:
         return False
 
 
+def _break_stale(path, found):
+    """Remove the stale lock `found` (read_lock's result) from `path`.
+
+    Renames the lock file to a unique name first, so only one taker can grab
+    it, then checks that the grabbed file is the stale lock that was judged.
+    Returns True when it was removed (or was already gone), False when a
+    different lock was grabbed; that one is restored and the caller backs
+    off.
+    """
+    grabbed = f"{path}.stale-{secrets.token_hex(8)}"
+    try:
+        os.rename(path, grabbed)
+    except FileNotFoundError:
+        return True  # someone else broke it first
+    if read_lock(grabbed) == found:
+        try:
+            os.unlink(grabbed)
+        except FileNotFoundError:
+            pass
+        return True
+    # Not the lock we judged stale: a fresh one taken meanwhile. Put it back
+    # unless yet another lock has appeared (os.link fails when path exists).
+    try:
+        os.link(grabbed, path)
+    except FileExistsError:
+        pass
+    except OSError:
+        if not os.path.exists(path):
+            try:
+                os.rename(grabbed, path)
+            except OSError:
+                pass
+    try:
+        os.unlink(grabbed)
+    except FileNotFoundError:
+        pass
+    return False
+
+
 def acquire(path, origin, now=None):
     """Take the lock. Returns a RefreshLock, or None when another live run holds it.
 
-    A stale lock is removed and taking it is retried once. Errors other than
-    "file exists" (for example a read-only directory) are raised.
+    A stale lock is removed (see _break_stale) and taking it is retried once.
+    Errors other than "file exists" (for example a read-only directory) are
+    raised.
     """
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     token = secrets.token_hex(16)
@@ -142,14 +189,8 @@ def acquire(path, origin, now=None):
             held, mtime = found
             if not is_stale(held, mtime, now=now):
                 return None
-            # Re-read right before removing so a lock another process just
-            # took over is not deleted (best effort).
-            again = read_lock(path)
-            if again is not None and again == found:
-                try:
-                    os.unlink(path)
-                except FileNotFoundError:
-                    pass
+            if not _break_stale(path, found):
+                return None
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(info, f)

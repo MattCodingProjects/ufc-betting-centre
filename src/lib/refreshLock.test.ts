@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LOCK_STALE_MS,
   acquireRefreshLock,
@@ -20,6 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -83,6 +84,59 @@ describe("refreshLock", () => {
     expect(mine).not.toBeNull();
     expect(readRefreshLock(lockPath)!.info!.origin).toBe("schedule");
     mine!.release();
+  });
+
+  it("never deletes a fresh lock taken by a racing taker of the same stale lock", () => {
+    // B judges the lock stale; right before B removes it, A breaks it and
+    // takes a fresh lock. B must leave A's lock in place and back off.
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: deadPid(), host: os.hostname(), token: "old" }));
+    const realRm = fs.rmSync;
+    const realRename = fs.renameSync;
+    let a: ReturnType<typeof acquireRefreshLock> = null;
+    let raced = false;
+    const raceFirst = (src: fs.PathLike) => {
+      if (!raced && String(src) === lockPath) {
+        raced = true;
+        a = acquireRefreshLock(lockPath, "refresh"); // A, start to finish
+      }
+    };
+    vi.spyOn(fs, "rmSync").mockImplementation((p, opts) => {
+      raceFirst(p);
+      realRm(p, opts);
+    });
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      raceFirst(from);
+      realRename(from, to);
+    });
+    const b = acquireRefreshLock(lockPath, "schedule");
+    vi.restoreAllMocks();
+
+    expect(raced).toBe(true);
+    expect(a).not.toBeNull();
+    expect(b).toBeNull();
+    expect(readRefreshLock(lockPath)?.info?.token).toBe(a!.token);
+    // No grabbed copies are left behind.
+    expect(fs.readdirSync(path.dirname(lockPath))).toEqual([path.basename(lockPath)]);
+    a!.release();
+    expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
+  it("takes a stale lock that another taker removed first", () => {
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: deadPid(), host: os.hostname(), token: "old" }));
+    const realRename = fs.renameSync;
+    let first = true;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (first && String(from) === lockPath) fs.unlinkSync(lockPath);
+      first = false;
+      realRename(from, to);
+    });
+    const b = acquireRefreshLock(lockPath, "schedule");
+    vi.restoreAllMocks();
+    expect(b).not.toBeNull();
+    expect(readRefreshLock(lockPath)?.info?.token).toBe(b!.token);
+    b!.release();
   });
 
   it("treats an unreadable but recent lock file as held", () => {

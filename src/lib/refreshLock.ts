@@ -8,6 +8,13 @@
  * the next taker removes it, once the file has not been touched for 30
  * minutes (holders touch it at every step) or, except on Windows, when its
  * pid is no longer running on this host.
+ *
+ * Breaking a stale lock is race-free: the taker atomically renames the file
+ * to a name of its own (`<lock>.stale-<random hex>`), re-reads that file and
+ * deletes it only when it is the same stale lock it judged (same contents,
+ * token included, and mtime). Otherwise (another taker broke the stale lock
+ * and took a fresh one in between) the file is put back under the lock name
+ * and the taker backs off.
  */
 import crypto from "crypto";
 import fs from "fs";
@@ -93,10 +100,57 @@ export function isRefreshLockStale(
   return !pidAlive(info.pid);
 }
 
+type FoundLock = NonNullable<ReturnType<typeof readRefreshLock>>;
+
+function sameLock(a: FoundLock | null, b: FoundLock): boolean {
+  return a !== null && a.mtimeMs === b.mtimeMs && JSON.stringify(a.info) === JSON.stringify(b.info);
+}
+
+function errCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException).code;
+}
+
+/**
+ * Removes the stale lock `found` (readRefreshLock's result) from lockPath.
+ * Renames the file to a unique name first, so only one taker can grab it,
+ * then checks that the grabbed file is the lock that was judged stale.
+ * Returns true when it was removed (or was already gone), false when a
+ * different lock was grabbed: that one is restored and the caller backs off.
+ */
+function breakStaleLock(lockPath: string, found: FoundLock): boolean {
+  const grabbed = `${lockPath}.stale-${crypto.randomBytes(8).toString("hex")}`;
+  try {
+    fs.renameSync(lockPath, grabbed);
+  } catch (err) {
+    if (errCode(err) === "ENOENT") return true; // someone else broke it first
+    throw err;
+  }
+  if (sameLock(readRefreshLock(grabbed), found)) {
+    fs.rmSync(grabbed, { force: true });
+    return true;
+  }
+  // Not the lock we judged stale: a fresh one taken meanwhile. Put it back
+  // unless yet another lock has appeared (link fails when the path exists).
+  try {
+    fs.linkSync(grabbed, lockPath);
+  } catch (err) {
+    if (errCode(err) !== "EEXIST" && !fs.existsSync(lockPath)) {
+      try {
+        fs.renameSync(grabbed, lockPath);
+      } catch {
+        // nothing more to do
+      }
+    }
+  }
+  fs.rmSync(grabbed, { force: true });
+  return false;
+}
+
 /**
  * Takes the lock, or returns null when another live run holds it. A stale
- * lock is removed and taking it is retried once. Errors other than "file
- * exists" (for example a read-only directory) are thrown.
+ * lock is removed (see breakStaleLock) and taking it is retried once.
+ * Errors other than "file exists" (for example a read-only directory) are
+ * thrown.
  */
 export function acquireRefreshLock(lockPath: string, origin: string): RefreshLock | null {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
@@ -117,12 +171,7 @@ export function acquireRefreshLock(lockPath: string, origin: string): RefreshLoc
       const found = readRefreshLock(lockPath);
       if (!found) continue; // released meanwhile
       if (!isRefreshLockStale(found.info, found.mtimeMs)) return null;
-      // Re-read right before removing so a lock another process just took
-      // over is not deleted (best effort).
-      const again = readRefreshLock(lockPath);
-      if (again && JSON.stringify(again) === JSON.stringify(found)) {
-        fs.rmSync(lockPath, { force: true });
-      }
+      if (!breakStaleLock(lockPath, found)) return null;
       continue;
     }
     try {
