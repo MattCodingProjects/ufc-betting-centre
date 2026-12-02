@@ -1,6 +1,8 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
+import { getDb } from "@/lib/db";
+import { parseRunResult, toSqliteUtc, type RunStatus } from "@/lib/freshness";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +23,28 @@ const ERROR_TAIL_BYTES = 2048;
 // run is still in flight.
 const lock = globalThis as typeof globalThis & { __ufcRefreshRunning?: boolean };
 
+// Errors that mean the Python interpreter could not be started at all.
+const SPAWN_ERROR_CODES = new Set(["ENOENT", "EACCES", "ENOTDIR", "EPERM"]);
+
+/**
+ * Records a failed run for a step whose script never reported one (Python
+ * could not be spawned, or it crashed or was killed before RunStats.finish).
+ * Best-effort like the Python side: never throws, honours UFC_RECORD_RUNS=0.
+ */
+function recordFailedRun(scraper: string, startedAt: Date, message: string): void {
+  if (/^(0|false|no|off)$/i.test(process.env.UFC_RECORD_RUNS?.trim() ?? "")) return;
+  try {
+    getDb()
+      .prepare(
+        `INSERT INTO scraper_runs (scraper, origin, status, started_at, message)
+         VALUES (?, 'refresh', 'failed', ?, ?)`
+      )
+      .run(scraper, toSqliteUtc(startedAt), message.slice(0, 500));
+  } catch (err) {
+    console.error(`[Refresh] could not record failed ${scraper} run:`, err);
+  }
+}
+
 function tail(text: string, maxBytes: number): string {
   const bytes = Buffer.from(text, "utf8");
   if (bytes.length <= maxBytes) return text;
@@ -35,10 +59,13 @@ export async function POST() {
   lock.__ufcRefreshRunning = true;
 
   const scraperDir = path.join(process.cwd(), "scraper");
+  // SCRAPER_PYTHON overrides the interpreter (tests use it to simulate a
+  // missing Python or a fake script).
   const pythonPath =
-    process.platform === "win32"
+    process.env.SCRAPER_PYTHON ||
+    (process.platform === "win32"
       ? path.join(scraperDir, "venv", "Scripts", "python.exe")
-      : path.join(scraperDir, "venv", "bin", "python3");
+      : path.join(scraperDir, "venv", "bin", "python3"));
 
   const encoder = new TextEncoder();
   let clientGone = false;
@@ -62,7 +89,14 @@ export async function POST() {
           steps: STEPS.map(({ key, name }) => ({ key, name })),
         });
 
-        const results: { key: string; step: string; status: string; error?: string }[] = [];
+        const results: {
+          key: string;
+          step: string;
+          status: string;
+          run_status: RunStatus;
+          skip_reason?: string | null;
+          error?: string;
+        }[] = [];
 
         for (let i = 0; i < STEPS.length; i++) {
           const step = STEPS[i];
@@ -74,6 +108,7 @@ export async function POST() {
             name: step.name,
           });
 
+          const startedAt = new Date();
           try {
             console.log(`[Refresh] ${step.name}...`);
             const { stdout, stderr } = await execFileAsync(
@@ -87,12 +122,25 @@ export async function POST() {
                   ...process.env,
                   PYTHONPATH: scraperDir,
                   PYTHONIOENCODING: "utf-8",
+                  // Rows the scripts record in scraper_runs get origin 'refresh'.
+                  UFC_RUN_ORIGIN: "refresh",
                 },
               }
             );
             if (stdout) console.log(stdout);
             if (stderr) console.error(stderr);
-            results.push({ key: step.key, step: step.name, status: "success" });
+            // The script's own UFC_RUN_RESULT line carries the status it
+            // recorded (success, partial or skipped on exit 0).
+            const result = parseRunResult(stdout);
+            const runStatus: RunStatus = result?.status ?? "success";
+            const skipReason = runStatus === "skipped" ? (result?.skip_reason ?? null) : null;
+            results.push({
+              key: step.key,
+              step: step.name,
+              status: "success",
+              run_status: runStatus,
+              skip_reason: skipReason,
+            });
 
             send({
               type: "step_complete",
@@ -101,18 +149,41 @@ export async function POST() {
               total: STEPS.length,
               name: step.name,
               status: "success",
+              run_status: runStatus,
+              skip_reason: skipReason,
+              message: result?.message ?? null,
             });
           } catch (err) {
-            const error = err as { message?: string; stderr?: string; stdout?: string };
+            const error = err as {
+              message?: string;
+              stderr?: string;
+              stdout?: string;
+              code?: string | number;
+            };
             const detail = [error.message, error.stderr, error.stdout]
               .filter(Boolean)
               .join("\n");
             console.error(`[Refresh] ${step.name} failed:`, detail);
             const shortDetail = tail(detail, ERROR_TAIL_BYTES);
+            const spawnFailed =
+              typeof error.code === "string" && SPAWN_ERROR_CODES.has(error.code);
+            // A script that reached RunStats.finish() already recorded its
+            // run; otherwise (no Python, crash, timeout kill) record it here.
+            const result = spawnFailed ? null : parseRunResult(error.stdout);
+            if (!result) {
+              recordFailedRun(
+                step.key,
+                startedAt,
+                spawnFailed
+                  ? `could not start Python (${error.code}): ${pythonPath}`
+                  : tail(error.message || "step failed", 500)
+              );
+            }
             results.push({
               key: step.key,
               step: step.name,
               status: "error",
+              run_status: "failed",
               error: shortDetail,
             });
 
@@ -123,15 +194,22 @@ export async function POST() {
               total: STEPS.length,
               name: step.name,
               status: "error",
+              run_status: "failed",
               error: shortDetail,
             });
           }
         }
 
-        const allSuccess = results.every((r) => r.status === "success");
+        // complete: every step succeeded; partial: some step failed or saved
+        // only part of its data. Skipped steps (no API key) do not count as
+        // failures; `skipped` lists them for the UI.
+        const allSuccess = results.every(
+          (r) => r.status === "success" && r.run_status !== "partial"
+        );
         send({
           type: "done",
           status: allSuccess ? "complete" : "partial",
+          skipped: results.filter((r) => r.run_status === "skipped").map((r) => r.key),
           results,
         });
       } finally {
