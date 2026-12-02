@@ -119,13 +119,16 @@ describe("kelly and stake", () => {
 
 describe("assess", () => {
   it("recommends a capped stake when the model beats the price", () => {
-    const a = assess(0.8, 2.75, SIZING, 5.19)!;
+    const a = assess(0.6, 2.2, SIZING, 1.7)!;
     expect(a.devigged).toBe(true);
+    expect(a.pMarket).toBeCloseTo(devig2(2.2, 1.7), 12);
     expect(a.edge).toBeGreaterThan(0);
-    expect(a.ev).toBeCloseTo(1.2, 12);
+    expect(a.ev).toBeCloseTo(0.32, 12);
     expect(a.stake).toBe(50);
     expect(a.noBet).toBeNull();
-    expect(assess(0.8, 2.75, { ...SIZING, bankroll: 500 }, 5.19)!.stake).toBe(25);
+    expect(assess(0.6, 2.2, { ...SIZING, bankroll: 500 }, 1.7)!.stake).toBe(25);
+    // Below the cap the stake is quarter Kelly: 0.25 * (0.55 * 2.0 - 1) / 1 = 0.025.
+    expect(assess(0.55, 2, SIZING, 1.95)!.stake).toBe(25);
   });
 
   it("says NO BET when the edge is not positive", () => {
@@ -144,6 +147,16 @@ describe("assess", () => {
     expect(a.ev).toBeLessThan(0);
     expect(a.noBet).toBe("NEGATIVE EV");
     expect(a.stake).toBe(0);
+  });
+
+  it("does not de-vig prices that sum under 100%", () => {
+    // Manual +175 on one side against a stale +419 on the other.
+    const a = assess(0.2, 5.19, SIZING, 2.75)!;
+    expect(a.devigged).toBe(false);
+    expect(a.pMarket).toBeCloseTo(1 / 5.19, 12);
+    expect(a.edge).toBeGreaterThan(0);
+    expect(a.noBet).toBeNull();
+    expect(a.stake).toBeGreaterThan(0);
   });
 
   it("says NO BET without a model probability and null without a price", () => {

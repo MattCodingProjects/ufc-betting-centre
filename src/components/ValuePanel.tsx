@@ -210,7 +210,7 @@ function ValueGrid({
         <p className="font-mono text-label-sm text-ufc-gray-2 mt-2">
           {margin >= 0
             ? `BOOK MARGIN ${formatPct(margin)} REMOVED PROPORTIONALLY.`
-            : `PRICES SUM UNDER 100% (${formatPct(margin)}): SIDES MAY COME FROM DIFFERENT BOOKS OR TIMES.`}
+            : `PRICES SUM UNDER 100% (MARGIN ${formatPct(margin)}), SO VIG IS NOT REMOVED: SIDES MAY COME FROM DIFFERENT BOOKS OR TIMES.`}
         </p>
       )}
     </div>

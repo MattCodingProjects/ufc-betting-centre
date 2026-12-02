@@ -176,7 +176,8 @@ export interface Assessment {
  * Value assessment of one side at one price. A stake is recommended only
  * when the model probability is known, the edge is positive, EV is
  * positive and the capped fractional Kelly stake is at least one cent.
- * `opposingDecimal`, when given, is used to de-vig the market.
+ * `opposingDecimal`, when given, is used to de-vig the market (only when
+ * the two prices carry a non-negative margin).
  */
 export function assess(
   pModel: number | null | undefined,
@@ -185,7 +186,13 @@ export function assess(
   opposingDecimal?: number | null
 ): Assessment | null {
   if (decimal == null || !Number.isFinite(decimal) || decimal <= 1) return null;
-  const devigged = opposingDecimal != null && Number.isFinite(opposingDecimal) && opposingDecimal > 1;
+  // De-vig only a coherent market. Prices summing under 100% (sides taken
+  // from different books or times) would inflate both fair probabilities.
+  const devigged =
+    opposingDecimal != null &&
+    Number.isFinite(opposingDecimal) &&
+    opposingDecimal > 1 &&
+    overround2(decimal, opposingDecimal) >= 0;
   const pMarket = devigged ? devig2(decimal, opposingDecimal as number) : impliedProb(decimal);
 
   if (pModel == null || !Number.isFinite(pModel)) {
