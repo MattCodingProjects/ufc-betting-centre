@@ -1,0 +1,115 @@
+<!-- SYNTHETIC FIXTURE, UNVERIFIED: hand-written from the selectors scrape_events.parse_event_fights
+     and parse_fight_result expect (c-listing-fight__result-text round / time / method, and the
+     c-listing-fight__outcome--win / --draw / --no-contest corner markers). Derived from parser
+     expectations, NOT captured from ufc.com; live markup was not verified (host unreachable when
+     written). Replace with a trimmed real page once ufc.com is reachable. -->
+<html><body>
+<!-- 1. KO/TKO with a detail after the dash; blue corner wins -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Lightweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Aldric Ashcombe</div>
+    <div class="c-listing-fight__outcome--win">Win</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Mateusz Rębecki</div>
+    <div class="c-listing-fight__outcome--loss">Loss</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result">
+      <div class="c-listing-fight__result-label">Round</div>
+      <div class="c-listing-fight__result-text round">2</div>
+    </div>
+    <div class="c-listing-fight__result">
+      <div class="c-listing-fight__result-label">Time</div>
+      <div class="c-listing-fight__result-text time">3:41</div>
+    </div>
+    <div class="c-listing-fight__result">
+      <div class="c-listing-fight__result-label">Method</div>
+      <div class="c-listing-fight__result-text method">KO/TKO - Punches</div>
+    </div>
+  </div>
+</div>
+<!-- 2. Unanimous decision; red corner wins -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Welterweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Bastian Brightwater</div>
+    <div class="c-listing-fight__outcome--loss">Loss</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Caspian Calloway-Reyes</div>
+    <div class="c-listing-fight__outcome--win">Win</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text round">3</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text time">5:00</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text method">Decision - Unanimous</div></div>
+  </div>
+</div>
+<!-- 3. Submission; blue corner wins -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Featherweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Dorian Dunmore</div>
+    <div class="c-listing-fight__outcome--win">Win</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Emeric Everhart</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text round">1</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text time">4:05</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text method">Submission - Rear Naked Choke</div></div>
+  </div>
+</div>
+<!-- 4. Majority draw: both corners marked draw, no winner -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Bantamweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Fenwick Fairweather</div>
+    <div class="c-listing-fight__outcome--draw">Draw</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Gideon Greaves</div>
+    <div class="c-listing-fight__outcome--draw">Draw</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text round">3</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text time">5:00</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text method">Decision - Majority</div></div>
+  </div>
+</div>
+<!-- 5. No contest: both corners marked no contest -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Flyweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Hollis Hartwell</div>
+    <div class="c-listing-fight__outcome--no-contest">NC</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Ivo Ironside</div>
+    <div class="c-listing-fight__outcome--no-contest">NC</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text round">1</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text time">0:32</div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text method">Could Not Continue - Accidental Eye Poke</div></div>
+  </div>
+</div>
+<!-- 6. Not fought yet: empty result slots, as on a live card before the bout -->
+<div class="c-listing-fight">
+  <div class="c-listing-fight__class-text">Heavyweight Bout</div>
+  <div class="c-listing-fight__corner-body--blue">
+    <div class="c-listing-fight__corner-name">Jasper Juniper</div>
+  </div>
+  <div class="c-listing-fight__corner-body--red">
+    <div class="c-listing-fight__corner-name">Kellan Kingsley</div>
+  </div>
+  <div class="c-listing-fight__results">
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text round"></div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text time"></div></div>
+    <div class="c-listing-fight__result"><div class="c-listing-fight__result-text method"></div></div>
+  </div>
+</div>
+</body></html>

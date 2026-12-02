@@ -2,7 +2,19 @@
 
 Writes: events (name, date, location, source_url), fighters (name only;
 stats come from scrape_fighters.py) and fights (pairing, weight class, card
-position, bout order, winner once the result is posted).
+position, bout order, and once posted the winner and result method, round,
+time and detail). A known winner or result field is never cleared by a later
+scrape that lacks it.
+
+Results pass: finished events leave the upcoming listing, so after the
+listing run up to RESULTS_MAX_EVENTS events dated within the last
+RESULTS_LOOKBACK_DAYS days that have a source_url and an unresolved fight are
+re-fetched from that URL and only their results are updated (no fights are
+added, changed or pruned).
+
+The result selectors (c-listing-fight__result-text round / time / method and
+the outcome--draw / outcome--no-contest markers) were written against a
+synthetic fixture and are NOT verified against live ufc.com markup.
 
 Keeping the data in step with the site:
   * Renamed events. UFC renames a Fight Night when its main event changes
@@ -92,11 +104,92 @@ def parse_event_listing(html, base_url=config.UFC_BASE_URL):
     return events
 
 
+# fights.result_method values (see database/migrations/0004_fight_results.sql).
+KO_TKO, SUBMISSION, DECISION, DQ, DRAW, NO_CONTEST = (
+    "KO/TKO", "Submission", "Decision", "DQ", "Draw", "No Contest",
+)
+RESULT_FIELDS = ("result_method", "result_round", "result_time", "result_detail")
+
+# Short forms UFC.com and other sites use for decisions.
+_DECISION_SHORT = {"u-dec": "Unanimous", "s-dec": "Split", "m-dec": "Majority"}
+_TIME_RE = re.compile(r"^\d{1,2}:\d{2}$")
+# 'KO/TKO - Punches', 'Decision \u2013 Split', 'Submission: Armbar'. A hyphen
+# needs spaces around it so 'U-DEC' stays whole.
+_METHOD_SEP = re.compile(r"\s+[-\u2013\u2014]\s+|\s*:\s*")
+
+
+def _clean(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def normalize_method(text):
+    """UFC.com method text -> (result_method, result_detail).
+
+    'KO/TKO - Punches' -> ('KO/TKO', 'Punches'), 'Decision - Unanimous' ->
+    ('Decision', 'Unanimous'), 'U-DEC' -> ('Decision', 'Unanimous'),
+    'Submission' -> ('Submission', None). Text that names no known method
+    (e.g. 'Could Not Continue') -> (None, text). Empty -> (None, None).
+    """
+    text = _clean(text)
+    if not text:
+        return None, None
+    parts = _METHOD_SEP.split(text, maxsplit=1)
+    head_l = parts[0].strip().lower()
+    detail = _clean(parts[1]) if len(parts) > 1 else None
+    detail = detail or None
+    if head_l in _DECISION_SHORT:
+        return DECISION, detail or _DECISION_SHORT[head_l]
+    if "no contest" in head_l or head_l in ("nc", "overturned"):
+        return NO_CONTEST, detail
+    if "draw" in head_l:
+        return DRAW, detail
+    if head_l == "dq" or "disqualif" in head_l:
+        return DQ, detail
+    if re.match(r"t?ko\b", head_l):
+        return KO_TKO, detail
+    if head_l.startswith("sub"):
+        return SUBMISSION, detail
+    if "decision" in head_l or head_l == "dec":
+        return DECISION, detail
+    return None, text
+
+
+def parse_fight_result(fight_el, winner):
+    """Result columns of one .c-listing-fight element (each None if absent).
+
+    Round, time and method come from .c-listing-fight__result-text.round /
+    .time / .method. When both corners carry an outcome--draw or
+    outcome--no-contest marker and there is no winner, the method becomes
+    Draw or No Contest and the method text moves to the detail.
+    """
+    def text_of(kind):
+        el = fight_el.select_one(f".c-listing-fight__result-text.{kind}")
+        return _clean(el.get_text(" ", strip=True)) if el else ""
+
+    round_txt, time_txt, method_txt = text_of("round"), text_of("time"), text_of("method")
+    m_round = re.search(r"\d+", round_txt)
+    result = {
+        "result_round": int(m_round.group()) if m_round else None,
+        "result_time": time_txt if _TIME_RE.match(time_txt) else None,
+    }
+    method, detail = normalize_method(method_txt)
+    if winner is None:
+        if fight_el.select_one(".c-listing-fight__outcome--no-contest, .c-listing-fight__outcome--nc"):
+            method, detail = NO_CONTEST, method_txt or None
+        elif fight_el.select_one(".c-listing-fight__outcome--draw"):
+            method, detail = DRAW, method_txt or None
+    result["result_method"] = method
+    result["result_detail"] = detail
+    return result
+
+
 def parse_event_fights(html):
     """Parse a UFC.com event page into fight dicts, in page order.
 
     Returns [{name_a, name_b, weight_class, card_position, bout_order,
-    winner}] where winner is 'a', 'b' or None. Fighter A is the first corner
+    winner, result_method, result_round, result_time, result_detail}] where
+    winner is 'a', 'b' or None and the result_* values are None until the
+    fight has a posted result (see parse_fight_result). Fighter A is the first corner
     name on the page (blue corner body), fighter B the second (red). The first
     fight on the page (main event) gets the highest bout_order; skipped
     entries do not consume a bout_order (same numbering as before).
@@ -136,6 +229,7 @@ def parse_event_fights(html):
                 "card_position": "main" if bout_order > total // 2 else "prelim",
                 "bout_order": bout_order,
                 "winner": winner,
+                **parse_fight_result(fight_el, winner),
             }
         )
         bout_order -= 1
@@ -260,19 +354,11 @@ def upsert_fighter(db, name):
     return db.execute("SELECT id FROM fighters WHERE name = ?", (name,)).fetchone()["id"]
 
 
-def upsert_fight(db, event_id, fight):
-    """Insert or update one fight of an event. Returns 'inserted', 'updated'
-    or 'unchanged'.
-
-    The pairing is matched in either corner order so a corner swap on the
-    site does not create a duplicate row. A known winner is never cleared.
-    """
-    a_id = upsert_fighter(db, fight["name_a"])
-    b_id = upsert_fighter(db, fight["name_b"])
-    winner_id = {"a": a_id, "b": b_id}.get(fight["winner"])
-
-    row = db.execute(
-        """SELECT id, weight_class, card_position, bout_order, winner_id FROM fights
+def _find_fight_row(db, event_id, a_id, b_id):
+    """The event's fight for this pairing, in either corner order, or None."""
+    return db.execute(
+        f"""SELECT id, weight_class, card_position, bout_order, winner_id,
+                   {", ".join(RESULT_FIELDS)} FROM fights
            WHERE event_id = ?
              AND ((fighter_a_id = ? AND fighter_b_id = ?)
                OR (fighter_a_id = ? AND fighter_b_id = ?))
@@ -280,13 +366,47 @@ def upsert_fight(db, event_id, fight):
         (event_id, a_id, b_id, b_id, a_id),
     ).fetchone()
 
+
+def _keep_known(new, old):
+    """A scraped value replaces the stored one; a missing one never clears it."""
+    return new if new is not None else old
+
+
+def _merge_result(row, fight, winner_id):
+    """(winner_id, *RESULT_FIELDS) after applying a scraped result to `row`."""
+    return (
+        _keep_known(winner_id, row["winner_id"]),
+        *(_keep_known(fight.get(k), row[k]) for k in RESULT_FIELDS),
+    )
+
+
+def _old_result(row):
+    return (row["winner_id"], *(row[k] for k in RESULT_FIELDS))
+
+
+RESULT_SET_SQL = "winner_id = ?, " + "".join(f"{k} = ?, " for k in RESULT_FIELDS)
+
+
+def upsert_fight(db, event_id, fight):
+    """Insert or update one fight of an event. Returns 'inserted', 'updated'
+    or 'unchanged'.
+
+    The pairing is matched in either corner order so a corner swap on the
+    site does not create a duplicate row. A known winner or result field is
+    never cleared by a scrape that lacks it.
+    """
+    a_id = upsert_fighter(db, fight["name_a"])
+    b_id = upsert_fighter(db, fight["name_b"])
+    winner_id = {"a": a_id, "b": b_id}.get(fight["winner"])
+
+    row = _find_fight_row(db, event_id, a_id, b_id)
     if row is None:
         db.execute(
-            """INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class,
-                                   card_position, bout_order, winner_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            f"""INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, weight_class,
+                                   card_position, bout_order, winner_id, {", ".join(RESULT_FIELDS)})
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (event_id, a_id, b_id, fight["weight_class"], fight["card_position"],
-             fight["bout_order"], winner_id),
+             fight["bout_order"], winner_id, *(fight.get(k) for k in RESULT_FIELDS)),
         )
         return "inserted"
 
@@ -294,15 +414,41 @@ def upsert_fight(db, event_id, fight):
         fight["weight_class"] or row["weight_class"],
         fight["card_position"],
         fight["bout_order"],
-        winner_id if winner_id is not None else row["winner_id"],
+        *_merge_result(row, fight, winner_id),
     )
-    old = (row["weight_class"], row["card_position"], row["bout_order"], row["winner_id"])
+    old = (row["weight_class"], row["card_position"], row["bout_order"], *_old_result(row))
     if new == old:
         return "unchanged"
     db.execute(
-        """UPDATE fights SET weight_class = ?, card_position = ?, bout_order = ?,
-               winner_id = ?, updated_at = datetime('now')
+        f"""UPDATE fights SET weight_class = ?, card_position = ?, bout_order = ?,
+               {RESULT_SET_SQL}updated_at = datetime('now')
            WHERE id = ?""",
+        (*new, row["id"]),
+    )
+    return "updated"
+
+
+def _fighter_id(db, name):
+    row = db.execute("SELECT id FROM fighters WHERE name = ?", (name,)).fetchone()
+    return row["id"] if row else None
+
+
+def update_fight_result(db, event_id, fight):
+    """Results-only update of an existing fight (results pass). Never inserts
+    fighters or fights and never touches the pairing, weight class or order.
+    Returns 'updated', 'unchanged' or 'skipped' (fight not in the DB)."""
+    a_id, b_id = _fighter_id(db, fight["name_a"]), _fighter_id(db, fight["name_b"])
+    if a_id is None or b_id is None:
+        return "skipped"
+    row = _find_fight_row(db, event_id, a_id, b_id)
+    if row is None:
+        return "skipped"
+    winner_id = {"a": a_id, "b": b_id}.get(fight["winner"])
+    new = _merge_result(row, fight, winner_id)
+    if new == _old_result(row):
+        return "unchanged"
+    db.execute(
+        f"UPDATE fights SET {RESULT_SET_SQL}updated_at = datetime('now') WHERE id = ?",
         (*new, row["id"]),
     )
     return "updated"
@@ -365,6 +511,63 @@ def prune_stale_fights(db, event_id, fights):
 
 
 # ---------------------------------------------------------------------------
+# Results pass
+# ---------------------------------------------------------------------------
+
+# Finished events drop off the UFC.com upcoming listing, often before their
+# results are complete. The results pass re-fetches the stored source_url of
+# up to RESULTS_MAX_EVENTS events dated within the last RESULTS_LOOKBACK_DAYS
+# days that still have a fight with neither a winner nor a result method.
+RESULTS_LOOKBACK_DAYS = 4
+RESULTS_MAX_EVENTS = 3
+
+
+def events_needing_results(db, exclude_urls=(), limit=RESULTS_MAX_EVENTS,
+                           lookback_days=RESULTS_LOOKBACK_DAYS):
+    """Recent events with a source_url and an unresolved fight, newest first.
+    Events whose URL is in exclude_urls (already fetched this run) are left
+    out before the limit is applied."""
+    rows = db.execute(
+        """SELECT e.id, e.name, e.date, e.source_url FROM events e
+            WHERE e.source_url IS NOT NULL AND e.source_url != ''
+              AND e.date != '' AND e.date >= date('now', ?) AND e.date <= date('now')
+              AND EXISTS (SELECT 1 FROM fights f WHERE f.event_id = e.id
+                            AND f.winner_id IS NULL AND f.result_method IS NULL)
+            ORDER BY e.date DESC, e.id DESC""",
+        (f"-{int(lookback_days)} days",),
+    ).fetchall()
+    exclude = set(exclude_urls)
+    return [r for r in rows if r["source_url"] not in exclude][:limit]
+
+
+def refresh_recent_results(db, client, exclude_urls=()):
+    """Run the results pass. Returns its RunStats ('results'): one outcome per
+    fight on the re-fetched cards, a failed fetch or parse counts as failed."""
+    stats = RunStats("results")
+    for ev in events_needing_results(db, exclude_urls):
+        log.info("results pass: %s (%s) %s", ev["name"], ev["date"], ev["source_url"])
+        try:
+            fights = parse_event_fights(client.get_text(ev["source_url"]))
+        except FetchError as e:
+            log.warning("results pass: %r fetch failed: %s", ev["name"], e)
+            stats.record("failed")
+            continue
+        except Exception:
+            log.exception("results pass: %r parse failed", ev["name"])
+            stats.record("failed")
+            continue
+        for fight in fights:
+            try:
+                with atomic(db):
+                    stats.record(update_fight_result(db, ev["id"], fight))
+            except Exception:
+                stats.record("failed")
+                log.exception("results pass: %s vs %s failed to save",
+                              fight.get("name_a"), fight.get("name_b"))
+    return stats
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
@@ -392,10 +595,12 @@ def scrape_upcoming_events(db=None, client=None):
             log.warning("No events parsed; the listing markup may have changed")
 
         pruned = 0
+        fetched_urls = set()
         for event in events:
             # The card is fetched first: a renamed event without a stored URL
             # is recognised by the bouts it shares with an existing event.
             fights = None
+            fetched_urls.add(event["url"])
             try:
                 html = client.get_text(event["url"])
             except FetchError as e:
@@ -427,6 +632,13 @@ def scrape_upcoming_events(db=None, client=None):
                     log.exception("event %r: failed to remove stale fights", event["name"])
         if pruned:
             stats.notes.append(f"removed {pruned} fight(s) no longer on their card")
+
+        # Never fatal: a failed results fetch is logged in its own summary.
+        try:
+            results = refresh_recent_results(db, client, exclude_urls=fetched_urls)
+            stats.notes.append(results.summary())
+        except Exception:
+            log.exception("results pass failed")
     finally:
         if own_db:
             db.close()

@@ -335,3 +335,200 @@ def test_source_url_column_is_added_to_an_old_database(tmp_path):
         assert cols.count("source_url") == 1
         assert db.execute("SELECT source_url FROM events").fetchone()[0] is None
         db.close()
+
+
+# --- fight results ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("KO/TKO - Punches", ("KO/TKO", "Punches")),
+        ("TKO - Doctor's Stoppage", ("KO/TKO", "Doctor's Stoppage")),
+        ("KO", ("KO/TKO", None)),
+        ("Submission", ("Submission", None)),
+        ("Submission: Armbar", ("Submission", "Armbar")),
+        ("Decision - Unanimous", ("Decision", "Unanimous")),
+        ("Decision – Split", ("Decision", "Split")),
+        ("U-DEC", ("Decision", "Unanimous")),
+        ("S-DEC", ("Decision", "Split")),
+        ("M-DEC", ("Decision", "Majority")),
+        ("DQ", ("DQ", None)),
+        ("Disqualification - Illegal Knee", ("DQ", "Illegal Knee")),
+        ("Draw", ("Draw", None)),
+        ("No Contest - Overturned", ("No Contest", "Overturned")),
+        ("Overturned", ("No Contest", None)),
+        ("Could Not Continue", (None, "Could Not Continue")),
+        ("  ", (None, None)),
+        ("", (None, None)),
+    ],
+)
+def test_normalize_method(text, expected):
+    assert se.normalize_method(text) == expected
+
+
+RESULT_KEYS = ("winner", "result_method", "result_round", "result_time", "result_detail")
+
+
+def test_parse_event_fights_with_results(fixture_text):
+    fights = se.parse_event_fights(fixture_text("ufc_event_card_results.html"))
+    got = [(f["name_a"], *(f[k] for k in RESULT_KEYS)) for f in fights]
+    assert got == [
+        ("Aldric Ashcombe", "a", "KO/TKO", 2, "3:41", "Punches"),
+        ("Bastian Brightwater", "b", "Decision", 3, "5:00", "Unanimous"),
+        ("Dorian Dunmore", "a", "Submission", 1, "4:05", "Rear Naked Choke"),
+        ("Fenwick Fairweather", None, "Draw", 3, "5:00", "Decision - Majority"),
+        ("Hollis Hartwell", None, "No Contest", 1, "0:32",
+         "Could Not Continue - Accidental Eye Poke"),
+        ("Jasper Juniper", None, None, None, None, None),
+    ]
+
+
+def test_card_without_result_markup_has_no_result_fields(fixture_text):
+    fights = se.parse_event_fights(fixture_text("ufc_event_card.html"))
+    assert {tuple(f[k] for k in RESULT_KEYS[1:]) for f in fights} == {(None,) * 4}
+
+
+def _result_row(db, fight_id):
+    return tuple(db.execute(
+        "SELECT winner_id, result_method, result_round, result_time, result_detail "
+        "FROM fights WHERE id = ?", (fight_id,)).fetchone())
+
+
+def test_upsert_fight_stores_results_and_never_clears_them(db):
+    eid, _ = se.upsert_event(db, {"name": "E", "date": "2030-01-01", "location": ""})
+    se.upsert_fight(db, eid, _fight("A One", "B Two"))
+    fid = db.execute("SELECT id FROM fights").fetchone()[0]
+    a_id = db.execute("SELECT id FROM fighters WHERE name = 'A One'").fetchone()[0]
+
+    result = {"winner": "a", "result_method": "KO/TKO", "result_round": 1,
+              "result_time": "2:10", "result_detail": "Punches"}
+    assert se.upsert_fight(db, eid, {**_fight("A One", "B Two"), **result}) == "updated"
+    assert _result_row(db, fid) == (a_id, "KO/TKO", 1, "2:10", "Punches")
+    # A later scrape with blank result slots keeps everything.
+    assert se.upsert_fight(db, eid, _fight("A One", "B Two")) == "unchanged"
+    blanks = {k: None for k in RESULT_KEYS}
+    assert se.upsert_fight(db, eid, {**_fight("A One", "B Two"), **blanks}) == "unchanged"
+    assert _result_row(db, fid) == (a_id, "KO/TKO", 1, "2:10", "Punches")
+    # A corrected time is taken.
+    assert se.upsert_fight(db, eid, {**_fight("A One", "B Two"), **result,
+                                     "result_time": "2:11"}) == "updated"
+    assert _result_row(db, fid)[3] == "2:11"
+
+
+def test_new_fight_inserted_with_its_result(db, fixture_text):
+    eid, _ = se.upsert_event(db, {"name": "E", "date": "2030-01-01", "location": ""})
+    se.save_event_card(db, eid, se.parse_event_fights(
+        fixture_text("ufc_event_card_results.html")), se.RunStats("t"))
+    rows = db.execute(
+        "SELECT fa.name, f.result_method, f.result_round FROM fights f "
+        "JOIN fighters fa ON fa.id = f.fighter_a_id ORDER BY f.bout_order DESC").fetchall()
+    assert [tuple(r) for r in rows][:2] == [("Aldric Ashcombe", "KO/TKO", 2),
+                                           ("Bastian Brightwater", "Decision", 3)]
+
+
+# --- results pass ------------------------------------------------------------------
+
+RESULTS_CARD_URL = "https://www.ufc.com/event/ufc-past-results"
+
+
+def _past_event(db, name, days_ago, url, pairs=(("Aldric Ashcombe", "Mateusz Rębecki"),
+                                                ("Bastian Brightwater", "Caspian Calloway-Reyes"))):
+    eid = db.execute(
+        "INSERT INTO events (name, date, location, source_url) VALUES (?, ?, '', ?)",
+        (name, days_from_today(-days_ago), url)).lastrowid
+    for order, (a, b) in enumerate(pairs, start=1):
+        se.upsert_fight(db, eid, {"name_a": a, "name_b": b, "weight_class": "Catchweight",
+                                  "card_position": "main", "bout_order": order, "winner": None})
+    return eid
+
+
+def _upcoming_routes(fixture_text):
+    return {config.UFC_EVENTS_URL: _listing(("UFC 999", URL, 10)),
+            URL: _card(("Q Upcoming", "R Upcoming"))}
+
+
+def test_results_pass_updates_results_of_a_recent_event_only(db, fixture_text):
+    eid = _past_event(db, "UFC Past", 2, RESULTS_CARD_URL)
+    before = db.execute("SELECT COUNT(*) FROM fights").fetchone()[0]
+    routes = {**_upcoming_routes(fixture_text),
+              RESULTS_CARD_URL: fixture_text("ufc_event_card_results.html")}
+    stats = se.scrape_upcoming_events(db=db, client=FakeClient(routes))
+    assert stats.finish(se.log) == 0
+    # Two fights were in the DB and get results; the other four on the page
+    # are not inserted.
+    assert any(n.startswith("results summary: inserted=0 updated=2 unchanged=0 skipped=4")
+               for n in stats.notes)
+    assert db.execute("SELECT COUNT(*) FROM fights").fetchone()[0] == before + 1  # + upcoming
+    rows = db.execute(
+        """SELECT fa.name, w.name, f.result_method, f.result_round, f.result_time,
+                  f.result_detail, f.weight_class
+             FROM fights f JOIN fighters fa ON fa.id = f.fighter_a_id
+             LEFT JOIN fighters w ON w.id = f.winner_id
+            WHERE f.event_id = ? ORDER BY f.bout_order""", (eid,)).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("Aldric Ashcombe", "Aldric Ashcombe", "KO/TKO", 2, "3:41", "Punches", "Catchweight"),
+        ("Bastian Brightwater", "Caspian Calloway-Reyes", "Decision", 3, "5:00", "Unanimous",
+         "Catchweight"),
+    ]
+    # Resolved now: the next run does not fetch it again.
+    client = FakeClient(routes)
+    se.scrape_upcoming_events(db=db, client=client)
+    assert RESULTS_CARD_URL not in [c[0] for c in client.calls]
+
+
+def test_results_pass_picks_at_most_three_recent_unresolved_events(db):
+    def url(n):
+        return f"https://www.ufc.com/event/past-{n}"
+
+    for n, days_ago in enumerate((0, 1, 2, 3), start=1):
+        _past_event(db, f"Past {n}", days_ago, url(n))
+    _past_event(db, "Too Old", 5, url("old"))
+    _past_event(db, "Future", -3, url("future"))
+    _past_event(db, "No URL", 1, None)
+    done = _past_event(db, "Resolved", 1, url("done"))
+    db.execute("UPDATE fights SET result_method = 'Decision' WHERE event_id = ?", (done,))
+    # A draw or no contest has no winner but is resolved by its method.
+    assert [r["name"] for r in se.events_needing_results(db)] == ["Past 1", "Past 2", "Past 3"]
+    # Already fetched this run (still on the listing): skipped, the next one moves up.
+    assert [r["name"] for r in se.events_needing_results(db, exclude_urls={url(1)})] == [
+        "Past 2", "Past 3", "Past 4"]
+
+
+def test_results_pass_failure_is_not_fatal_and_keeps_data(db, fixture_text):
+    eid = _past_event(db, "UFC Past", 1, RESULTS_CARD_URL)
+    routes = {**_upcoming_routes(fixture_text),
+              RESULTS_CARD_URL: FetchError(RESULTS_CARD_URL, "HTTP 503", 503)}
+    stats = se.scrape_upcoming_events(db=db, client=FakeClient(routes))
+    assert stats.finish(se.log) == 0
+    assert any(n.startswith("results summary:") and "failed=1" in n for n in stats.notes)
+    assert db.execute("SELECT COUNT(*) FROM fights WHERE event_id = ?", (eid,)).fetchone()[0] == 2
+
+
+def test_results_pass_does_not_refetch_an_event_still_on_the_listing(db, fixture_text):
+    # The upcoming run already fetched URL; an unresolved event with that URL
+    # dated today must not be fetched a second time.
+    db.execute("INSERT INTO events (name, date, location, source_url) VALUES (?, ?, '', ?)",
+               ("UFC 999", days_from_today(0), URL))
+    client = FakeClient({config.UFC_EVENTS_URL: _listing(("UFC 999", URL, 0)),
+                         URL: _card(("A Alpha", "B Beta"))})
+    se.scrape_upcoming_events(db=db, client=client)
+    assert [c[0] for c in client.calls].count(URL) == 1
+
+
+def test_pruned_fights_take_their_odds_snapshots_with_them(db):
+    listing = _listing(("UFC 999", URL, 10))
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"),
+                                  ("E Eps", "F Phi"))})
+    stale, kept = _fight_id(db, "C Gamma"), _fight_id(db, "A Alpha")
+    for fid in (stale, kept):
+        fa = db.execute("SELECT fighter_a_id FROM fights WHERE id = ?", (fid,)).fetchone()[0]
+        db.execute(
+            "INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, "
+            "odds_decimal, source, book) VALUES (?, 'moneyline', ?, ?, 'x', 1.9, 'betmma', 'B')",
+            (fid, f"ml:{fa}", fa))
+    _add_dependents(db, stale)
+    db.execute("PRAGMA foreign_keys = ON")
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("E Eps", "F Phi"))})
+    assert db.execute("SELECT COUNT(*) FROM fights WHERE id = ?", (stale,)).fetchone()[0] == 0
+    assert [r[0] for r in db.execute("SELECT fight_id FROM odds_snapshots")] == [kept]
