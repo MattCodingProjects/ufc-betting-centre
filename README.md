@@ -36,13 +36,69 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
 - **Past events** (`/events`): an archive of completed cards by month with the
   main event result and the AI's tally; past event pages show each result
   (winner, method, round, time) and whether the AI pick won.
-- **Fighters** (`/fighters`): profiles with stats, streak and fight history
-  with results.
-- **Parlay builder** (`/parlay`): combine legs across fights and see the
-  combined probability and price.
+- **Top value** (home): a TOP VALUE board with the five best positive-EV
+  spots on upcoming cards: moneyline sides (AI probability against the
+  de-vigged latest price, same rule as the value panel) and priced
+  recommended bets (Claude's confidence against the latest price, vig not
+  removed). Each row shows price, model and fair probability, edge, EV per
+  $100 and a stake from your bankroll settings. The hero counts the next
+  card's value spots (edge of 2 points or more).
+- **EDGE chips** (event page): an upcoming fight with a positive model edge
+  shows EDGE +N (points) next to that fighter, teal from +2 points. The
+  event API returns each side's latest price, fair probability and edge.
+- **Fighters** (`/fighters`): search by name or nickname (case and accent
+  insensitive, so `omalley` finds O'Malley), weight class chips with counts,
+  upcoming cards or all fighters, and sort by name, most wins, win % or last
+  fought; the filters live in the URL. Profiles show stats, streak and fight
+  history with results (method and round), plus a COMPARE button.
+- **Compare** (`/fighters/compare?a=17&b=23`): pick two fighters by search,
+  swap them, see a scheduled or past meeting, and a tale of the tape with
+  height and reach (parsed from feet and inches, inches or cm), age, record,
+  win % and the stat advantages each fighter holds.
+- **Parlay builder** (`/parlay`): build a slip from upcoming fights (AI
+  moneyline sides, Claude's recommended bets and the inverse of invertible
+  ones). Each leg takes its latest recorded price, which you can edit
+  (American or decimal). The slip shows the combined price and probability,
+  payout, EV and a Kelly stake from the value panel's bankroll settings, and
+  is kept in localStorage.
+  - **Blocked legs**: a leg already on the slip, or one that cannot win
+    together with a leg on it (both moneyline sides, a pick and its inverse,
+    "A by KO/TKO" with "B to win"), is refused when you add it.
+  - **Correlated legs**: two legs on the same fight are flagged and Kelly is
+    off for the slip, because multiplying their probabilities is wrong.
+  - **Grading** once a fight is final: moneyline legs win or lose, and a
+    Draw voids them; method legs win only when that fighter wins by that
+    method (a Draw or a DQ loses); rounds legs compare the elapsed time with
+    N.5 rounds and Over wins at exactly the line (a stoppage at 2:30 of round
+    3 is Over 2.5); "goes the distance" means a decision or a draw; combined
+    picks need every part to win. A No Contest voids every leg on the fight,
+    and void legs drop out of the price. A leg the grader cannot settle (an
+    unrecognised pick, a result without round or time) is MANUAL: you mark it
+    WON or LOST.
 - **Freshness**: the navbar shows LAST SYNC with its age (teal fresh, gold
   stale, red failed; hover for each scraper), and the home page shows one chip
   per scraper. Every scraper run is recorded in `scraper_runs`.
+
+## API conventions
+
+Every route under `src/app/api` answers JSON with `Cache-Control: no-store`,
+errors included (the refresh progress stream is `no-cache, no-store`).
+Errors have the shape `{ "error": "message" }`:
+
+- 400 for an invalid parameter (ids must be positive integers without sign
+  or leading zeros); unknown query parameters are ignored.
+- 404 for an unknown resource.
+- 403 for a cross-origin write, or for deleting a price not entered by hand.
+- 409 while a refresh is already running.
+- 413 for an oversized body and 415 for a Content-Type other than JSON
+  (`POST /api/odds`).
+- 500 `{ "error": "Internal error" }` for an unexpected exception, with no
+  details; the cause and stack go to the server log.
+
+Writes (`POST /api/refresh`, `POST` and `DELETE /api/odds`) need a Host
+header of `localhost`, `127.0.0.1`, `::1` or a name listed in
+`UFC_ALLOWED_HOSTS`, and a matching Origin when one is sent. The helpers live
+in `src/lib/api.ts` (`withErrorHandling`, `jsonOk`, `jsonError`, `idParam`).
 
 ## Tech stack
 
@@ -83,7 +139,8 @@ python3 scraper/seed_demo.py --remove  # delete demo rows only
 Stdlib only, no venv needed. Dates are relative to today, so rerun with
 `--reset` when the upcoming demo events drift into the past. Useful pages
 after seeding: `/events/1` (upcoming), `/events/1/fights/1` (value panel),
-`/events/4` (past results), `/fighters/29`, `/accuracy`, `/critics`.
+`/events/4` (past results), `/fighters/29`, `/fighters/compare?a=17&b=23`,
+`/parlay`, `/accuracy`, `/critics`.
 
 ## Running tests
 
@@ -156,11 +213,13 @@ src/app/                  pages (App Router) and API routes under src/app/api/
   page.tsx                upcoming events (home)
   events/                 /events archive, /events/[id], /events/[id]/fights/[id]
   accuracy/ critics/ fighters/ parlay/
-  api/                    events, archive, fighters, predictions, critics/leaderboard,
-                          accuracy, odds, parlay, status, refresh
+  api/                    events, archive, fighters (+ search), predictions,
+                          critics/leaderboard, accuracy, odds, value,
+                          parlay/options, parlay/results, status, refresh
 src/components/           UI components (ui/ holds Skeleton, EmptyState, ErrorState)
-src/lib/                  db and migration runner, odds and Kelly maths, accuracy
-                          scoring, freshness, API helpers, shared types
+src/lib/                  db and migration runner, odds and Kelly maths, parlay
+                          grading, fighter search helpers, accuracy scoring,
+                          freshness, API helpers, shared types
 database/schema.sql       baseline schema
 database/migrations/      numbered schema migrations
 database/backups/         automatic pre-migration backups (gitignored)
