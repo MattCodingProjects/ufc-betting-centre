@@ -35,6 +35,9 @@ and updates it before ending.
   - UI review: 4 important (parlay legs revert to PENDING after 7 days; accuracy double counts 0.5 picks; /events/999 shows ErrorState instead of not-found; FightRow fighter B misaligned below md), 6 nits (refresh swaps list for skeletons; label tokens missing font-mono/uppercase; H1 sizes and leftover hard-coded sizes; missing EmptyStates; Skeleton lacks reduced-motion and screen reader text). UI fixer launched.
   - Left for owner (design decisions): FightRow uses ufc-green for favoured % while fight page and critics use teal (owner's own ecd5ff5); fighter tiles scale and shadow on hover, which the spec's card recipe forbids.
 
+  - Scraper fixes done (c417970..9e73ed7, 124 tests): per-fight social replacement, per-source critic replacement, run deadlines (SCRAPER_RUN_DEADLINE / AI_RUN_DEADLINE, 540 s), winner confidence >= 0.51, retry truncated bodies, re-check stat-less fighters after FIGHTER_RECHECK_DAYS, prune dropped fights, renamed events updated in place via new nullable `events.source_url` (added by guarded ALTER in `common.ensure_columns`).
+    - Owner action: duplicate events created before this fix are not merged automatically; existing 0.50/0.50 AI rows are not rewritten (accuracy route fix covers them).
+
 ## Backlog (app bugs found while seeding, for stage 4)
 
 1. Fight page back link always reads "EVENT": `src/app/events/[eventId]/fights/[fightId]/page.tsx:111` reads `data.event` that the fight API never returns.
