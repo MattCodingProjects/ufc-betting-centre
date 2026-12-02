@@ -1,218 +1,366 @@
-import sqlite3
+"""Generate Claude predictions and recommended bets for the next event's fights.
+
+For every fight it writes two predictions rows with source_type='ai':
+  * the winner row: picked fighter, confidence >= 0.5, method_of_victory and
+    the written analysis;
+  * the loser row: the other fighter, 1 - confidence, no method or reasoning.
+The fight page takes the first 'ai' row of
+"ORDER BY source_type ASC, created_at DESC", so the winner row is stamped one
+second after the loser row (the same convention seed_demo.py uses). The
+pair and the fight's recommended_bets are replaced in one transaction only
+after a valid answer arrives, so a failed call keeps the previous analysis.
+
+Environment:
+  ANTHROPIC_API_KEY      required (the step is skipped without credentials)
+  UFC_AI_MODEL           model id, default claude-opus-5-5
+  UFC_AI_EFFORT          low | medium | high | xhigh | max, default medium
+  UFC_AI_CONCURRENCY     parallel requests, default 3
+"""
+
 import asyncio
 import json
+import logging
 import os
-from anthropic import AsyncAnthropic
-from config import DB_PATH
+import sys
+from datetime import datetime, timedelta, timezone
+
+from common import NEXT_EVENT_SQL, RunStats, atomic, get_db, setup_logging
+
+log = logging.getLogger("scraper.analyze")
+
+DEFAULT_MODEL = "claude-opus-5-5"
+MODEL = os.environ.get("UFC_AI_MODEL", DEFAULT_MODEL)
+EFFORT = os.environ.get("UFC_AI_EFFORT", "medium")
+CONCURRENCY = max(1, int(os.environ.get("UFC_AI_CONCURRENCY", "3")))
+MAX_TOKENS = 16000
+
+SOURCE_NAME = "Claude AI"
+METHODS = ("KO/TKO", "Submission", "Decision")
+BET_TYPES = ("moneyline", "method", "rounds", "parlay")
+
+# Structured output schema: the API guarantees the reply parses and matches
+# it. Numeric ranges are not expressible there, so normalize_result() checks
+# and clamps them.
+RESULT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "picked_winner": {"type": "string", "enum": ["A", "B"]},
+        "winner_confidence": {"type": "number"},
+        "method_of_victory": {"type": "string", "enum": list(METHODS)},
+        "analysis": {"type": "string"},
+        "recommended_bets": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "bet_type": {"type": "string", "enum": list(BET_TYPES)},
+                    "pick": {"type": "string"},
+                    "reasoning": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": ["bet_type", "pick", "reasoning", "confidence"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": [
+        "picked_winner", "winner_confidence", "method_of_victory",
+        "analysis", "recommended_bets",
+    ],
+    "additionalProperties": False,
+}
+
+FIGHTS_SQL = f"""
+SELECT f.id, f.weight_class,
+    fa.id as fa_id, fa.name as fa_name, fa.record_wins as fa_wins,
+    fa.record_losses as fa_losses, fa.record_draws as fa_draws,
+    fa.height as fa_height, fa.reach as fa_reach, fa.stance as fa_stance,
+    fa.sig_strikes_per_min as fa_sspm, fa.striking_accuracy as fa_sacc,
+    fa.takedown_avg as fa_td, fa.takedown_accuracy as fa_tdacc,
+    fa.takedown_defense as fa_tddef, fa.submission_avg as fa_sub,
+    fb.id as fb_id, fb.name as fb_name, fb.record_wins as fb_wins,
+    fb.record_losses as fb_losses, fb.record_draws as fb_draws,
+    fb.height as fb_height, fb.reach as fb_reach, fb.stance as fb_stance,
+    fb.sig_strikes_per_min as fb_sspm, fb.striking_accuracy as fb_sacc,
+    fb.takedown_avg as fb_td, fb.takedown_accuracy as fb_tdacc,
+    fb.takedown_defense as fb_tddef, fb.submission_avg as fb_sub
+FROM fights f
+JOIN fighters fa ON f.fighter_a_id = fa.id
+JOIN fighters fb ON f.fighter_b_id = fb.id
+WHERE f.event_id = ({NEXT_EVENT_SQL})
+ORDER BY f.bout_order DESC, f.id ASC
+"""
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+class AnalysisError(Exception):
+    pass
 
 
-async def generate_predictions():
-    """Generate AI predictions for all upcoming fights."""
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        print("ANTHROPIC_API_KEY not set. Skipping AI analysis.")
-        return
-
-    client = AsyncAnthropic(api_key=api_key)
-    db = get_db()
-
-    fights = db.execute(
-        """SELECT f.id, f.weight_class,
-            fa.id as fa_id, fa.name as fa_name, fa.record_wins as fa_wins,
-            fa.record_losses as fa_losses, fa.record_draws as fa_draws,
-            fa.height as fa_height, fa.reach as fa_reach, fa.stance as fa_stance,
-            fa.sig_strikes_per_min as fa_sspm, fa.striking_accuracy as fa_sacc,
-            fa.takedown_avg as fa_td, fa.takedown_accuracy as fa_tdacc,
-            fa.takedown_defense as fa_tddef, fa.submission_avg as fa_sub,
-            fb.id as fb_id, fb.name as fb_name, fb.record_wins as fb_wins,
-            fb.record_losses as fb_losses, fb.record_draws as fb_draws,
-            fb.height as fb_height, fb.reach as fb_reach, fb.stance as fb_stance,
-            fb.sig_strikes_per_min as fb_sspm, fb.striking_accuracy as fb_sacc,
-            fb.takedown_avg as fb_td, fb.takedown_accuracy as fb_tdacc,
-            fb.takedown_defense as fb_tddef, fb.submission_avg as fb_sub
-           FROM fights f
-           JOIN fighters fa ON f.fighter_a_id = fa.id
-           JOIN fighters fb ON f.fighter_b_id = fb.id
-           WHERE f.event_id = (
-               SELECT id FROM events WHERE date >= date('now', '-1 day')
-               ORDER BY date ASC LIMIT 1
-           )"""
-    ).fetchall()
-
-    print(f"Generating AI analysis for {len(fights)} fights (parallel)...")
-
-    # Clear old predictions
-    for fight in fights:
-        db.execute(
-            "DELETE FROM predictions WHERE fight_id = ? AND source_type = 'ai'",
-            (fight["id"],),
-        )
-        db.execute("DELETE FROM recommended_bets WHERE fight_id = ?", (fight["id"],))
-    db.commit()
-
-    # Run API calls in parallel (batches of 3 to avoid rate limits with Sonnet)
-    for i in range(0, len(fights), 3):
-        batch = fights[i : i + 3]
-        results = await asyncio.gather(
-            *[call_claude(client, fight) for fight in batch],
-            return_exceptions=True,
-        )
-        failed = []
-        for fight, result in zip(batch, results):
-            if isinstance(result, Exception):
-                print(f"  Failed: {fight['fa_name']} vs {fight['fb_name']}: {result}")
-                failed.append(fight)
-                continue
-            if result:
-                save_prediction(db, fight, result)
-        db.commit()
-
-        # Retry failed ones individually
-        for fight in failed:
-            await asyncio.sleep(2)
-            try:
-                result = await call_claude(client, fight)
-                if result:
-                    save_prediction(db, fight, result)
-                    db.commit()
-            except Exception as e:
-                print(f"  Retry also failed: {fight['fa_name']} vs {fight['fb_name']}: {e}")
-
-        print(f"  Batch {i // 3 + 1} done ({len(batch)} fights)")
-
-    db.close()
-    print("Done generating predictions.")
-
-
-async def call_claude(client, fight):
-    """Call Claude API for a single fight analysis."""
-    fighter_a_stats = format_fighter(fight, "fa")
-    fighter_b_stats = format_fighter(fight, "fb")
-
-    prompt = f"""You are a sharp MMA handicapper. Analyze this fight using ONLY the stats provided. Do not invent stats.
-
-FIGHTER A: {fight['fa_name']}
-Record: {fight['fa_wins']}-{fight['fa_losses']}-{fight['fa_draws']}
-{fighter_a_stats}
-
-FIGHTER B: {fight['fb_name']}
-Record: {fight['fb_wins']}-{fight['fb_losses']}-{fight['fb_draws']}
-{fighter_b_stats}
-
-Weight Class: {fight['weight_class']}
-
-RULES FOR YOUR ANALYSIS:
-- Reference specific stats when making claims (e.g. "Fighter A lands 6.04 sig strikes per min vs Fighter B's 4.04")
-- If stats are missing, say so rather than guessing
-- Be conservative with confidence. A 60-40 fight is genuinely close. Only go above 70% for massive mismatches.
-- Consider stylistic matchups: striker vs grappler, pressure vs counter, etc.
-- Consider the method most likely to lead to victory based on the stats
-- For recommended bets, think about VALUE not just who wins. A -500 favorite has no value on moneyline.
-
-Respond with raw JSON (no markdown):
-{{
-  "picked_winner": "A" or "B",
-  "winner_confidence": 0.50 to 0.95,
-  "loser_confidence": 0.05 to 0.50,
-  "analysis": "2-3 paragraphs referencing actual stats. Be specific about WHY one fighter has the edge.",
-  "recommended_bets": [
-    {{
-      "bet_type": "moneyline" or "method" or "rounds" or "parlay",
-      "pick": "the specific bet",
-      "reasoning": "stat-backed reasoning for this bet",
-      "confidence": 0.50 to 0.85
-    }}
-  ]
-}}
-
-Confidence values must sum to 1.0. Include 2-3 recommended bets."""
-
-    print(f"  Analyzing: {fight['fa_name']} vs {fight['fb_name']}...")
-
-    response = await client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=1500,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = response.content[0].text.strip()
-    if text.startswith("```"):
-        text = text.split("```")[1]
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
-
-    return json.loads(text)
-
-
-def save_prediction(db, fight, result):
-    """Save a prediction result to the database."""
-    winner_id = fight["fa_id"] if result["picked_winner"] == "A" else fight["fb_id"]
-    loser_id = fight["fb_id"] if result["picked_winner"] == "A" else fight["fa_id"]
-
-    db.execute(
-        """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id, confidence, reasoning)
-           VALUES (?, 'ai', 'Claude AI', ?, ?, ?)""",
-        (fight["id"], winner_id, result["winner_confidence"], result["analysis"]),
-    )
-    db.execute(
-        """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id, confidence, reasoning)
-           VALUES (?, 'ai', 'Claude AI', ?, ?, NULL)""",
-        (fight["id"], loser_id, result["loser_confidence"]),
-    )
-
-    allowed_bet_types = {"moneyline", "method", "rounds", "parlay"}
-    for bet in result.get("recommended_bets", []):
-        bet_type = bet.get("bet_type", "").lower().strip()
-        if bet_type not in allowed_bet_types:
-            print(f"  Skipping unsupported bet_type '{bet.get('bet_type')}' for {fight['fa_name']} vs {fight['fb_name']}")
-            continue
-        db.execute(
-            """INSERT INTO recommended_bets (fight_id, bet_type, pick, reasoning, confidence)
-               VALUES (?, ?, ?, ?, ?)""",
-            (
-                fight["id"],
-                bet_type,
-                bet["pick"],
-                bet["reasoning"],
-                bet["confidence"],
-            ),
-        )
-
-    winner_name = fight["fa_name"] if result["picked_winner"] == "A" else fight["fb_name"]
-    print(f"  Done: {fight['fa_name']} vs {fight['fb_name']} -> {winner_name}")
+# ---------------------------------------------------------------------------
+# Prompt and result handling (pure)
+# ---------------------------------------------------------------------------
 
 
 def format_fighter(fight, prefix):
     """Format fighter stats for the prompt."""
-    parts = []
-    if fight[f"{prefix}_height"]:
-        parts.append(f"Height: {fight[f'{prefix}_height']}")
-    if fight[f"{prefix}_reach"]:
-        parts.append(f"Reach: {fight[f'{prefix}_reach']}")
-    if fight[f"{prefix}_stance"]:
-        parts.append(f"Stance: {fight[f'{prefix}_stance']}")
-    if fight[f"{prefix}_sspm"]:
-        parts.append(f"Sig. Strikes/Min: {fight[f'{prefix}_sspm']}")
-    if fight[f"{prefix}_sacc"]:
-        parts.append(f"Striking Accuracy: {fight[f'{prefix}_sacc']}%")
-    if fight[f"{prefix}_td"]:
-        parts.append(f"Takedown Avg: {fight[f'{prefix}_td']}")
-    if fight[f"{prefix}_tdacc"]:
-        parts.append(f"Takedown Accuracy: {fight[f'{prefix}_tdacc']}%")
-    if fight[f"{prefix}_tddef"]:
-        parts.append(f"Takedown Defense: {fight[f'{prefix}_tddef']}%")
-    if fight[f"{prefix}_sub"]:
-        parts.append(f"Submission Avg: {fight[f'{prefix}_sub']}")
+    labels = [
+        ("height", "Height: {}"),
+        ("reach", "Reach: {}"),
+        ("stance", "Stance: {}"),
+        ("sspm", "Sig. Strikes/Min: {}"),
+        ("sacc", "Striking Accuracy: {}%"),
+        ("td", "Takedown Avg: {}"),
+        ("tdacc", "Takedown Accuracy: {}%"),
+        ("tddef", "Takedown Defense: {}%"),
+        ("sub", "Submission Avg: {}"),
+    ]
+    parts = [fmt.format(fight[f"{prefix}_{key}"]) for key, fmt in labels if fight[f"{prefix}_{key}"]]
     return "\n".join(parts) if parts else "No detailed stats available"
 
 
+def build_prompt(fight):
+    return f"""You are a sharp MMA handicapper. Analyze this fight using ONLY the stats provided. Do not invent stats.
+
+FIGHTER A: {fight['fa_name']}
+Record: {fight['fa_wins']}-{fight['fa_losses']}-{fight['fa_draws']}
+{format_fighter(fight, "fa")}
+
+FIGHTER B: {fight['fb_name']}
+Record: {fight['fb_wins']}-{fight['fb_losses']}-{fight['fb_draws']}
+{format_fighter(fight, "fb")}
+
+Weight Class: {fight['weight_class']}
+
+RULES FOR YOUR ANALYSIS:
+- Reference specific stats when making claims (e.g. "Fighter A lands 6.04 sig strikes per min vs Fighter B's 4.04").
+- If stats are missing, say so rather than guessing.
+- Be conservative with confidence. A 60-40 fight is genuinely close. Only go above 0.70 for massive mismatches.
+- Consider stylistic matchups: striker vs grappler, pressure vs counter, etc.
+- Pick the single most likely method of victory for your picked winner: "KO/TKO", "Submission" or "Decision".
+- For recommended bets, think about VALUE not just who wins. A -500 favorite has no value on moneyline.
+
+Fill in the response fields:
+- picked_winner: "A" or "B".
+- winner_confidence: probability your pick wins, between 0.50 and 0.95.
+- method_of_victory: how your picked winner most likely wins.
+- analysis: 2-3 paragraphs referencing actual stats, specific about WHY one fighter has the edge.
+- recommended_bets: 2-3 bets, each with bet_type ("moneyline", "method", "rounds" or "parlay"), the specific pick, stat-backed reasoning and a confidence between 0.50 and 0.85."""
+
+
+def _clamp(value, low, high):
+    return max(low, min(high, float(value)))
+
+
+def normalize_result(raw):
+    """Validate a model answer and clamp its numbers into the allowed bands.
+
+    Returns {picked_winner, winner_confidence, loser_confidence,
+    method_of_victory, analysis, recommended_bets}. Raises AnalysisError if
+    a required field is missing or unusable. Bets with an unknown type or
+    missing text are dropped.
+    """
+    if not isinstance(raw, dict):
+        raise AnalysisError("answer is not a JSON object")
+    picked = str(raw.get("picked_winner", "")).strip().upper()
+    if picked not in ("A", "B"):
+        raise AnalysisError(f"picked_winner must be 'A' or 'B', got {raw.get('picked_winner')!r}")
+    try:
+        winner_conf = round(_clamp(raw["winner_confidence"], 0.5, 0.95), 4)
+    except (KeyError, TypeError, ValueError) as e:
+        raise AnalysisError(f"bad winner_confidence: {e}") from e
+    analysis = str(raw.get("analysis") or "").strip()
+    if not analysis:
+        raise AnalysisError("empty analysis")
+
+    method = str(raw.get("method_of_victory") or "").strip()
+    canonical = {m.lower(): m for m in METHODS}
+    canonical.update({"ko": "KO/TKO", "tko": "KO/TKO", "sub": "Submission", "dec": "Decision"})
+    method = canonical.get(method.lower())  # None when unknown: column stays NULL
+
+    bets = []
+    for bet in raw.get("recommended_bets") or []:
+        if not isinstance(bet, dict):
+            continue
+        bet_type = str(bet.get("bet_type") or "").lower().strip()
+        pick = str(bet.get("pick") or "").strip()
+        reasoning = str(bet.get("reasoning") or "").strip()
+        if bet_type not in BET_TYPES or not pick or not reasoning:
+            log.debug("dropping unusable bet %r", bet)
+            continue
+        try:
+            conf = round(_clamp(bet.get("confidence", 0.5), 0.0, 1.0), 4)
+        except (TypeError, ValueError):
+            conf = 0.5
+        bets.append({"bet_type": bet_type, "pick": pick, "reasoning": reasoning, "confidence": conf})
+
+    return {
+        "picked_winner": picked,
+        "winner_confidence": winner_conf,
+        "loser_confidence": round(1 - winner_conf, 4),
+        "method_of_victory": method,
+        "analysis": analysis,
+        "recommended_bets": bets,
+    }
+
+
+def extract_json_text(response):
+    """Return the text of the reply, checking stop_reason first."""
+    stop = getattr(response, "stop_reason", None)
+    if stop == "refusal":
+        details = getattr(response, "stop_details", None)
+        category = getattr(details, "category", None) if details else None
+        raise AnalysisError(f"model declined (refusal, category={category})")
+    if stop == "max_tokens":
+        raise AnalysisError("reply hit max_tokens before finishing")
+    for block in response.content:
+        if getattr(block, "type", None) == "text" and block.text.strip():
+            return block.text.strip()
+    raise AnalysisError(f"no text block in reply (stop_reason={stop})")
+
+
+def parse_reply_text(text):
+    text = text.strip()
+    if text.startswith("```"):  # defensive: structured outputs should not fence
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise AnalysisError(f"reply is not valid JSON: {e}") from e
+
+
+# ---------------------------------------------------------------------------
+# DB
+# ---------------------------------------------------------------------------
+
+
+def _ts(dt):
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def save_prediction(db, fight, result, now=None):
+    """Replace the fight's AI predictions and recommended bets atomically."""
+    now = now or datetime.now(timezone.utc)
+    a_wins = result["picked_winner"] == "A"
+    winner_id = fight["fa_id"] if a_wins else fight["fb_id"]
+    loser_id = fight["fb_id"] if a_wins else fight["fa_id"]
+
+    with atomic(db):
+        db.execute(
+            "DELETE FROM predictions WHERE fight_id = ? AND source_type = 'ai'", (fight["id"],)
+        )
+        db.execute("DELETE FROM recommended_bets WHERE fight_id = ?", (fight["id"],))
+        # Loser first and one second earlier: the winner row is unambiguously
+        # the newest 'ai' row for the fight.
+        db.execute(
+            """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id,
+                                        confidence, method_of_victory, reasoning, created_at)
+               VALUES (?, 'ai', ?, ?, ?, NULL, NULL, ?)""",
+            (fight["id"], SOURCE_NAME, loser_id, result["loser_confidence"],
+             _ts(now - timedelta(seconds=1))),
+        )
+        db.execute(
+            """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id,
+                                        confidence, method_of_victory, reasoning, created_at)
+               VALUES (?, 'ai', ?, ?, ?, ?, ?, ?)""",
+            (fight["id"], SOURCE_NAME, winner_id, result["winner_confidence"],
+             result["method_of_victory"], result["analysis"], _ts(now)),
+        )
+        for bet in result["recommended_bets"]:
+            db.execute(
+                """INSERT INTO recommended_bets (fight_id, bet_type, pick, reasoning, confidence)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (fight["id"], bet["bet_type"], bet["pick"], bet["reasoning"], bet["confidence"]),
+            )
+
+
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
+
+
+async def call_claude(client, fight, model=None, effort=None):
+    """Ask Claude for one fight. Returns the normalized result dict."""
+    response = await client.beta.messages.create(
+        model=model or MODEL,
+        max_tokens=MAX_TOKENS,
+        messages=[{"role": "user", "content": build_prompt(fight)}],
+        output_config={
+            "effort": effort or EFFORT,
+            "format": {"type": "json_schema", "schema": RESULT_SCHEMA},
+        },
+        # Server-side fallback: if the model declines for policy reasons the
+        # API retries on its default fallback model inside the same call. On
+        # models without fallback support the request simply runs as-is.
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+    )
+    return normalize_result(parse_reply_text(extract_json_text(response)))
+
+
+async def analyze_fights(db, client, fights, stats, concurrency=CONCURRENCY):
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(fight):
+        label = f"{fight['fa_name']} vs {fight['fb_name']}"
+        async with sem:
+            log.info("Analyzing: %s", label)
+            try:
+                result = await call_claude(client, fight)
+            except Exception as e:  # SDK errors already went through its retries
+                log.error("Failed: %s: %s: %s", label, type(e).__name__, e)
+                stats.record("failed")
+                return
+        try:
+            save_prediction(db, fight, result)
+        except Exception:
+            log.exception("Failed to save: %s", label)
+            stats.record("failed")
+            return
+        stats.record("updated")
+        winner = fight["fa_name"] if result["picked_winner"] == "A" else fight["fb_name"]
+        log.info(
+            "Done: %s -> %s by %s (%.0f%%)",
+            label, winner, result["method_of_victory"] or "?", result["winner_confidence"] * 100,
+        )
+
+    await asyncio.gather(*(one(f) for f in fights))
+
+
+async def generate_predictions(db=None, client=None):
+    stats = RunStats("analyze")
+    own_client = client is None
+    if own_client:
+        if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+            log.warning("ANTHROPIC_API_KEY not set. Skipping AI analysis.")
+            return stats
+        from anthropic import AsyncAnthropic
+
+        client = AsyncAnthropic(max_retries=4)
+
+    own_db = db is None
+    db = db or get_db()
+    try:
+        fights = db.execute(FIGHTS_SQL).fetchall()
+        log.info(
+            "Generating AI analysis for %d fights (model=%s, effort=%s, concurrency=%d)",
+            len(fights), MODEL, EFFORT, CONCURRENCY,
+        )
+        await analyze_fights(db, client, fights, stats)
+    finally:
+        if own_db:
+            db.close()
+        if own_client:
+            await client.close()
+    return stats
+
+
+def main():
+    setup_logging()
+    stats = asyncio.run(generate_predictions())
+    return stats.finish(log)
+
+
 if __name__ == "__main__":
-    asyncio.run(generate_predictions())
+    sys.exit(main())
