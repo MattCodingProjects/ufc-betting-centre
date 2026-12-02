@@ -1,5 +1,46 @@
 # Scrapers
 
+## Verifying against the live sites
+
+The parsers have only been tested against synthetic fixtures (see "Live
+selectors were NOT verified" below). `doctor.py` checks them against the real
+sites in a few minutes. Run it from the repository root with the venv's
+Python (`scraper\venv\Scripts\python` on Windows):
+
+```bash
+scraper/venv/bin/python scraper/doctor.py check          # add --json for a JSON report
+scraper/venv/bin/python scraper/doctor.py dry-run        # add --keep to keep the copy
+scraper/venv/bin/python scraper/doctor.py capture        # writes scraper/tests/fixtures/live/
+```
+
+* `check` fetches one page per source: the ufc.com events listing, the next
+  event's card, a recent past card (from the listing or the database), an
+  athlete page, the BetMMA future events and tips pages, the DuckDuckGo
+  search for the MMA Junkie picks and the article, and a Reddit search. That
+  is at most 10 requests, `SCRAPE_DELAY` apart, with 5/15 s timeouts and no
+  retries; Reddit gets your `REDDIT_USER_AGENT`. Each page goes through the
+  scrapers' own selectors and parsers, and every selector gets a line with
+  its match count, a sample value and PASS, WARN (works but something is
+  missing, for example fewer than 5 fights or no positive-ROI picks) or FAIL.
+  A page that could not be reached is reported as `NETWORK` or `BLOCKED`,
+  which says nothing about the selectors. Exit code 1 on any FAIL. When the
+  listing itself is broken, point the other checks at pages by hand with
+  `--event-url`, `--past-event-url` and `--athlete "First Last"`.
+* `dry-run` copies `database/ufc.db` (or `--db PATH`; an empty schema
+  database if it is missing) to a temp file with the sqlite3 backup API,
+  runs `scrape_events.py`, `scrape_fighters.py`, `scrape_social.py` and
+  `scrape_critics.py` against the copy (`UFC_DB_PATH` set to it,
+  `UFC_RECORD_RUNS=0`) and prints each step's summary and the rows inserted,
+  updated and deleted per table. The real database is only read; the run
+  ends by confirming its size and SHA-256 are unchanged. `analyze.py` is not
+  run (it calls the paid Claude API).
+* `capture` fetches the same pages and saves trimmed copies (scripts, styles
+  and comments removed, only the containers the selectors use, at most
+  150 KB, parse result checked unchanged) with a header naming the URL and
+  capture date. `tests/test_live_fixtures.py` runs the `check` expectations
+  over them (it is skipped while the directory is empty), so commit them and
+  update a parser and its test when a FAIL shows up.
+
 Python scripts that fill `database/ufc.db` (schema in `database/schema.sql`)
 for the dashboard. The app's refresh button (`POST /api/refresh`, see
 `src/app/api/refresh/route.ts`) runs them in this order with
@@ -251,9 +292,9 @@ reddit.com, betmma.tips and duckduckgo.com were all unreachable from the
 environment where this code was last changed. The tests prove that the parsers
 do what the code says against that markup; they do not prove that the live
 sites still use it. Before relying on a scraper, run it once against the live
-site with `SCRAPER_LOG_LEVEL=DEBUG` and check its summary line. When a site
-changes, save a real page into `tests/fixtures/` (trimmed, with a header comment
-saying where and when it was captured) and update the parser and its test.
+site (`doctor.py check`, see the top of this file) and check its summary line.
+When a site changes, save a real page with `doctor.py capture` and update the
+parser and its test.
 
 Selectors and formats added without any live page to check them against, the
 first things to verify once the sites are reachable:

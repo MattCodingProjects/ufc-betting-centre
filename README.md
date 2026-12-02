@@ -238,6 +238,8 @@ docs/                     plans, specs and progress notes
   betmma.tips and the other sources were unreachable. Run each scraper once
   with `SCRAPER_LOG_LEVEL=DEBUG` and check its summary line before trusting
   it; `scraper/README.md` lists the selectors to check first.
+  `python scraper/doctor.py check` verifies every source in a few minutes; see
+  "Verifying against the live sites" in `scraper/README.md`.
 - **AI probabilities are uncalibrated.** They are a language model's stated
   confidence, not a fitted model. Check `/accuracy` (calibration chart and
   Brier score against the coin flip baseline) before reading anything into
