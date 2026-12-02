@@ -153,7 +153,9 @@ describe("gradeLeg", () => {
     ["under 2.5 and goes the distance never both win", "Under 2.5 rounds", { resultMethod: "Decision", resultRound: 2, resultTime: "3:10", scheduledRounds: 3 }, "WON"],
     ["combined pick both parts hit", "Ashcombe ML + Over 1.5 rounds", { resultRound: 2, resultTime: "3:00" }, "WON"],
     ["combined pick one part misses", "Ashcombe ML + Over 1.5 rounds", { resultRound: 1, resultTime: "3:00" }, "LOST"],
-    ["combined pick on a draw voids", "Ashcombe ML + Over 1.5 rounds", { winnerId: null, resultMethod: "Draw", resultRound: 3, resultTime: "5:00" }, "VOID"],
+    ["combined pick with a void part that would win is manual", "Ashcombe ML + Over 1.5 rounds", { winnerId: null, resultMethod: "Draw", resultRound: 3, resultTime: "5:00" }, "MANUAL"],
+    ["combined pick with a void part and a lost part is manual", "Ashcombe ML + Under 1.5 rounds", { winnerId: null, resultMethod: "Draw", resultRound: 3, resultTime: "5:00" }, "MANUAL"],
+    ["combined pick on a no contest voids", "Ashcombe ML + Over 1.5 rounds", { winnerId: null, resultMethod: "No Contest", resultRound: 3, resultTime: "5:00" }, "VOID"],
     ["unparseable pick is manual", "Ashcombe lands a spinning back fist", {}, "MANUAL"],
     ["unparseable pick on a no contest voids", "Ashcombe lands a spinning back fist", { winnerId: null, resultMethod: "No Contest" }, "VOID"],
   ];

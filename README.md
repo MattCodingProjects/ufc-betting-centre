@@ -75,10 +75,11 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     3 is Over 2.5); "goes the distance" means a decision or a draw at 5:00 of
     the final scheduled round (five rounds for title bouts and main events,
     else three), so a technical decision does not go the distance; combined
-    picks need every part to win. A No Contest voids every leg on the fight,
-    and void legs drop out of the price. A leg the grader cannot settle (an
-    unrecognised pick, a result without round or time) is MANUAL: you mark it
-    WON or LOST.
+    picks need every part to win, and one with a void part (a Draw on its
+    moneyline part) is MANUAL, since books settle those differently. A No
+    Contest voids every leg on the fight, and void legs drop out of the
+    price. A leg the grader cannot settle (an unrecognised pick, a result
+    without round or time) is MANUAL: you mark it WON or LOST.
 - **Freshness**: the navbar shows LAST SYNC with its age (teal fresh, gold
   stale, red failed; hover for each scraper), and the home page shows one chip
   per scraper. Every scraper run is recorded in `scraper_runs`.

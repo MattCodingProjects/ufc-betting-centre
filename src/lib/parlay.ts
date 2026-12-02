@@ -22,7 +22,9 @@
  *   A technical decision or technical draw before then did not go the
  *   distance. A decision without round and clock is MANUAL.
  * - Combined picks ("X ML + Over 1.5 rounds"): every part must win; a lost
- *   part loses the pick, a void part voids it.
+ *   part loses the pick. A void part (a Draw on the moneyline part) makes
+ *   the pick MANUAL whatever the other parts did, because books settle a
+ *   partly void combination differently (void, reduced, or lost).
  * - Anything else, or a final result missing the data a rule needs, is
  *   MANUAL: the user marks it WON or LOST.
  */
@@ -353,9 +355,9 @@ function gradeParsed(pick: ParsedPick, r: FightResult): LegGrade {
     }
     case "all": {
       const grades = pick.parts.map((p) => gradeParsed(p, r));
+      if (grades.includes("VOID")) return "MANUAL";
       if (grades.includes("LOST")) return "LOST";
       if (grades.includes("MANUAL")) return "MANUAL";
-      if (grades.includes("VOID")) return "VOID";
       return "WON";
     }
   }
