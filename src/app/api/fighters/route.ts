@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { EVENT_IS_CURRENT, currentEventsOrderSql, eventIsCurrentSql } from "@/lib/eventDates";
 
-export async function GET() {
+async function getFighters() {
   const db = getDb();
 
   const events = db
@@ -66,5 +66,7 @@ export async function GET() {
     return { ...ev, fights };
   });
 
-  return NextResponse.json(result);
+  return jsonOk(result);
 }
+
+export const GET = withErrorHandling("GET /api/fighters", getFighters);
