@@ -45,17 +45,35 @@ def fold(text: str) -> str:
     return strip_diacritics(text).lower()
 
 
-def _last_name(full_name: str) -> str:
-    parts = fold(full_name).strip().split()
-    return parts[-1] if parts else ""
+# Generational suffixes, dropped from the end of a name: 'Khalil Rountree Jr.'
+# is the same fighter as 'Khalil Rountree'. Only trailing tokens go, so
+# 'Junior dos Santos' keeps his first name.
+NAME_SUFFIXES = frozenset({"jr", "sr", "junior", "ii", "iii", "iv"})
 
 
 def name_tokens(name: str) -> list:
     """Whole name tokens, folded: 'Caspian Calloway-Reyes' -> ['caspian',
-    'calloway', 'reyes'], "Sean O'Malley" -> ['sean', 'omalley']. Apostrophes
-    and periods are dropped inside a token, hyphens split it."""
+    'calloway', 'reyes'], "Sean O'Malley" -> ['sean', 'omalley'], 'Jose Aldo
+    Junior' -> ['jose', 'aldo']. Apostrophes and periods are dropped inside a
+    token, hyphens split it, trailing generational suffixes are dropped."""
     folded = re.sub(r"['\u2019.]", "", fold(name))
-    return re.findall(r"[a-z0-9]+", folded)
+    tokens = re.findall(r"[a-z0-9]+", folded)
+    while len(tokens) > 1 and tokens[-1] in NAME_SUFFIXES:
+        tokens.pop()
+    return tokens
+
+
+def _surname(name: str) -> str:
+    """Last name token (suffixes dropped), '' for an empty name."""
+    tokens = name_tokens(name)
+    return tokens[-1] if tokens else ""
+
+
+def _token_runs(tokens: list) -> set:
+    """Every run of consecutive tokens, joined: ['sean', 'o', 'malley'] ->
+    {'sean', 'o', 'malley', 'seano', 'omalley', 'seanomalley'}."""
+    return {"".join(tokens[i:j]) for i in range(len(tokens))
+            for j in range(i + 1, len(tokens) + 1)}
 
 
 def _unique_side(fight: dict, test):
@@ -77,9 +95,13 @@ def match_fighter(picked: str, fight: dict):
       1. the whole name (folded, whitespace-normalised) is equal;
       2. the surname (last name token) is equal;
       3. every token of the pick is a whole token of the name, so 'Khamzat'
-         matches 'Khamzat Chimaev' and 'Reyes' matches 'Calloway-Reyes'.
+         matches 'Khamzat Chimaev' and 'Reyes' matches 'Calloway-Reyes';
+      4. the pick with its spaces removed equals a run of whole name tokens
+         joined, so 'O Malley' matches "Sean O'Malley" (and 'OMalley'
+         matches 'Sean O Malley').
     Matching is on whole tokens only: 'Dan' does not match 'Jordan', 'Max'
-    does not match 'Maxim'. Accents are folded ('Rebecki' == 'Rębecki').
+    does not match 'Maxim'. Accents are folded ('Rebecki' == 'Rębecki') and
+    generational suffixes ignored ('Rountree Jr.' == 'Rountree').
 
     `fight` is a dict with keys a_id, a_name, b_id, b_name.
     """
@@ -90,6 +112,7 @@ def match_fighter(picked: str, fight: dict):
         lambda name: name_tokens(name) == p_tokens,
         lambda name: (name_tokens(name) or [None])[-1] == p_tokens[-1],
         lambda name: set(p_tokens) <= set(name_tokens(name)),
+        lambda name: "".join(p_tokens) in _token_runs(name_tokens(name)),
     )
     for rule in rules:
         found = _unique_side(fight, rule)
@@ -99,10 +122,10 @@ def match_fighter(picked: str, fight: dict):
 
 
 def _find_fight_pair(fights: list, a_name: str, b_name: str):
-    a_l, b_l = _last_name(a_name), _last_name(b_name)
+    """The fight whose two surnames are those of a_name and b_name."""
+    target = {_surname(a_name), _surname(b_name)}
     for f in fights:
-        fa, fb = _last_name(f["a_name"]), _last_name(f["b_name"])
-        if {a_l, b_l} == {fa, fb}:
+        if {_surname(f["a_name"]), _surname(f["b_name"])} == target:
             return f
     return None
 
@@ -157,9 +180,9 @@ def betmma_event_id_for(future_events: list, fights: list):
     main = _main_event_fight(fights)
     if not main:
         return None
-    target = {_last_name(main["a_name"]), _last_name(main["b_name"])}
+    target = {_surname(main["a_name"]), _surname(main["b_name"])}
     for ev in future_events:
-        cand = {_last_name(ev["main_a"]), _last_name(ev["main_b"])}
+        cand = {_surname(ev["main_a"]), _surname(ev["main_b"])}
         if cand == target:
             return ev["event_id"]
     return None

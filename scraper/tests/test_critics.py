@@ -73,6 +73,46 @@ def test_match_fighter_rules():
     assert sc.match_fighter("...", _pair("Jon Jones", "Jon Smith")) == (None, None)
 
 
+@pytest.mark.parametrize(
+    "picked,a_name",
+    [
+        # Generational suffixes are ignored on either side.
+        ("Rountree Jr.", "Khalil Rountree"),
+        ("Khalil Rountree Jr.", "Khalil Rountree"),
+        ("Khalil Rountree Jr", "Khalil Rountree"),
+        ("Rountree", "Khalil Rountree Jr."),
+        ("Khalil Rountree", "Khalil Rountree Jr."),
+        ("Jose Aldo Junior", "Jose Aldo"),
+        ("Aldo", "Jose Aldo Jr."),
+        ("Smith III", "Devonte Smith"),
+        # Apostrophe names: spaced, joined and with the apostrophe.
+        ("O Malley", "Sean O'Malley"),
+        ("Sean O Malley", "Sean O'Malley"),
+        ("OMalley", "Sean O'Malley"),
+        ("O'Malley", "Sean O Malley"),
+        ("OMalley", "Sean O Malley"),
+        ("O Malley", "Sean O Malley"),
+        # A leading 'Junior' is a first name, not a suffix.
+        ("Junior dos Santos", "Junior dos Santos"),
+        ("Junior", "Junior dos Santos"),
+    ],
+)
+def test_match_fighter_suffixes_and_apostrophes(picked, a_name):
+    assert sc.match_fighter(picked, _pair(a_name, "Merab Dvalishvili")) == (1, a_name)
+    assert sc.match_fighter(picked, _pair("Merab Dvalishvili", a_name)) == (2, a_name)
+
+
+def test_suffixes_do_not_break_fight_pairing():
+    fights = [dict(f) for f in _fights()]
+    fights[0]["a_name"] = "Aldric Ashcombe Jr."
+    assert sc._find_fight_pair(fights, "Rebecki", "Aldric Ashcombe") is fights[0]
+    assert sc._find_fight_pair(fights, "Ashcombe Jr", "Mateusz Rebecki") is fights[0]
+    assert sc._find_fight_pair(fights, "Calloway-Reyes Junior", "Brightwater") is fights[1]
+    events = [{"event_id": 7, "title": "", "main_a": "Aldric Ashcombe",
+               "main_b": "Mateusz Rebecki Jr", "date_str": ""}]
+    assert sc.betmma_event_id_for(events, fights) == 7
+
+
 def test_parse_betmma_future_events(fixture_text):
     events = sc.parse_betmma_future_events(fixture_text("betmma_future_events.html"))
     assert events == [
