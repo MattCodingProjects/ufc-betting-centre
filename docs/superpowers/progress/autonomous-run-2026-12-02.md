@@ -72,6 +72,7 @@ and updates it before ending.
 - 3Z DONE (a7a679b..a28e9af): all 21 API handlers wrapped in withErrorHandling, smoke 41 checks, README batch 3 features + API conventions, SETUP Turbopack note. vitest 501.
 - Iteration 4 started: 4B `scraper/doctor.py` (live selector check, dry-run against a DB copy, fixture capture) agent launched.
 - Batch 3 review: 2 important (combined-pick "inverse" priced as complement but graded literally; /api/value double counts moneylines via recommended bets), nits (prototype keys in ?sort=, technical decision graded as distance, void part of combined pick, parlay fold misses non-decomposing letters, conflict model assumes 5 rounds, misplaced doc comment). Fixer launched.
+- 4B DONE (394ac18..f2fe447 + d58c1c4): `scraper/doctor.py check|dry-run|capture`. Owner's first live verification step: `python scraper/doctor.py check`, then `dry-run`, then `capture` and commit the fixtures. Also fixed: DuckDuckGo wraps results as `/l/?uddg=` redirects, now decoded (`junkie_article_urls`). pytest 356 + 1 skipped (live fixtures).
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
