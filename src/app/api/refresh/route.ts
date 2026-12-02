@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
+import { requireSameOrigin } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { parseRunResult, stripRunResult, toSqliteUtc, type RunStatus } from "@/lib/freshness";
 
@@ -52,7 +53,12 @@ function tail(text: string, maxBytes: number): string {
   return "..." + bytes.subarray(bytes.length - maxBytes).toString("utf8").replace(/^�+/, "");
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  // A refresh runs every scraper for minutes; refuse cross-site triggers
+  // (an auto-submitting form on another website) before taking the lock.
+  const refused = requireSameOrigin(request);
+  if (refused) return refused;
+
   if (lock.__ufcRefreshRunning) {
     return Response.json({ error: "Refresh already running" }, { status: 409 });
   }

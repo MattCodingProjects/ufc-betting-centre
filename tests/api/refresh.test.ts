@@ -124,3 +124,43 @@ describe("POST /api/refresh run status", () => {
     }
   });
 });
+
+describe("POST /api/refresh same-origin guard", () => {
+  it("refuses cross-site requests (403) without running any step", async () => {
+    // A script that would leave a marker file if any step ran.
+    const marker = path.join(process.env.UFC_TEST_TMPDIR!, `refresh-ran-${process.pid}`);
+    const script = path.join(process.env.UFC_TEST_TMPDIR!, `marker-python-${process.pid}.sh`);
+    fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+    process.env.SCRAPER_PYTHON = script;
+    const before = refreshRows().length;
+
+    const { POST } = await import("@/app/api/refresh/route");
+    // What an auto-submitting form on another website sends.
+    const form = await callRoute(POST, "/api/refresh", {}, {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "content-type": "application/x-www-form-urlencoded",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    expect(form.status).toBe(403);
+    expect(form.body).toEqual({ error: "Cross-origin request refused" });
+    const site = await callRoute(POST, "/api/refresh", {}, {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+    expect(site.status).toBe(403);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(refreshRows()).toHaveLength(before);
+
+    // The home page's own fetch: same origin, so it streams the run.
+    const same = await callRoute<string>(POST, "/api/refresh", {}, {
+      method: "POST",
+      headers: { origin: "http://localhost:3000", "sec-fetch-site": "same-origin" },
+    });
+    expect(same.status).toBe(200);
+    expect(events(String(same.body)).at(-1)?.type).toBe("done");
+    expect(fs.existsSync(marker)).toBe(true);
+  });
+});
