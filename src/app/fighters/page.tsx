@@ -133,6 +133,8 @@ const TOGGLE_BASE =
   "font-mono text-label-md uppercase px-3 py-2 border transition-colors duration-fast ease-mech";
 const TOGGLE_ON = "bg-white border-white text-ufc-black";
 const TOGGLE_OFF = "border-ufc-border text-ufc-gray-1 hover:text-white hover:border-white";
+// Dimmed via a passing colour token rather than opacity, which drops text below AA.
+const TOGGLE_EMPTY = "border-ufc-border-soft text-ufc-gray-2 hover:text-white hover:border-white";
 
 function GroupedFighters({ events }: { events: EventGroup[] }) {
   return (
@@ -433,8 +435,12 @@ function FightersBrowser() {
                 aria-pressed={on}
                 onClick={() => update({ weightClass: on ? "" : c.name })}
                 className={`font-mono text-label-sm uppercase px-2 py-1 border transition-colors duration-fast ease-mech ${
-                  on ? "bg-ufc-red-deep border-ufc-red-deep text-white" : TOGGLE_OFF
-                } ${!on && c.count === 0 ? "opacity-50" : ""}`}
+                  on
+                    ? "bg-ufc-red-deep border-ufc-red-deep text-white"
+                    : c.count === 0
+                      ? TOGGLE_EMPTY
+                      : TOGGLE_OFF
+                }`}
               >
                 {c.name}
                 <span className={`ml-1 tabular-nums ${on ? "text-white" : "text-ufc-gray-2"}`}>{c.count}</span>

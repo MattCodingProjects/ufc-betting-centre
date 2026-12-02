@@ -340,14 +340,18 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => selectEvent(ev.id)}
-                className={`max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
+                className={`group max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
                     ? "bg-ufc-red-deep border-ufc-red-deep text-white"
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
                 }`}
               >
                 <div className="font-bold">{ev.name.toUpperCase()}</div>
-                <div className="text-label-sm opacity-80">
+                <div
+                  className={`text-label-sm ${
+                    active ? "" : "text-ufc-gray-2 group-hover:text-white"
+                  }`}
+                >
                   {ev.past ? "RESULTS · " : ""}
                   {formatDate(ev.date)}
                 </div>
