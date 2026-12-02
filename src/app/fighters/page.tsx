@@ -124,7 +124,7 @@ export default function FightersIndexPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 [&>div]:contents">
           <Skeleton kind="tile" count={12} />
         </div>
       ) : error ? (
