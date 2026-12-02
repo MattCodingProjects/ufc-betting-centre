@@ -81,6 +81,37 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     Contest voids every leg on the fight, and void legs drop out of the
     price. A leg the grader cannot settle (an unrecognised pick, a result
     without round or time) is MANUAL: you mark it WON or LOST.
+- **Bet ledger** (`/ledger`): LOG BET on the fight page's value cards (the
+  moneyline at the current price, with the Kelly stake prefilled), on each
+  recommended bet, and LOG PARLAY on the parlay slip (every leg at its slip
+  price) open a dialog to confirm the stake and each price before the bet is
+  saved. The ledger shows tiles for bets, total staked, profit, ROI (profit
+  over the stake of won and lost bets; voids returned the stake), win rate
+  (won over won plus lost) and average CLV, a bankroll curve (your bankroll
+  setting plus the running profit of settled bets, with a table view), and
+  every bet with its legs, status, payout and CLV. Open bets can be settled
+  WON, LOST or VOID by hand or deleted; settled ones can be reopened.
+  - **Auto-settlement**: each time the ledger loads, the legs of open bets are
+    graded against the fight results with the parlay builder's rules
+    (`gradeLeg`, so a Draw or No Contest voids a moneyline leg). A bet is
+    LOST as soon as a leg lost, VOID when every leg is void, WON when every
+    leg that is not void won, otherwise OPEN. Payout is the stake times the
+    product of the prices of the legs that are not void when won, the stake
+    when void, 0 when lost. A leg the grader cannot read is GRADE IT: mark it
+    WON or LOST on the bet. Settled bets are stored and not re-graded unless
+    you reopen them.
+  - **CLV** (closing line value) of a leg is `price taken / closing price - 1`,
+    where the closing price is the last price recorded for the same selection
+    (`odds_snapshots`) before the event starts, taken as 22:00 UTC on the event
+    date (the same cut-off as the accuracy page's market baseline). Positive
+    CLV means you beat the closing line, the best single sign of a bettor's
+    edge. A parlay's CLV compares the product of its taken prices with the
+    product of the closing prices. Before the card starts the latest price
+    stands in (marked LIVE); the average CLV tile counts only bets whose
+    closing line is final.
+  - **Kept fights**: a fight that drops off a scraped card is not deleted
+    while ledger legs reference it (the scraper logs a warning); settle or
+    void that bet by hand.
 - **Freshness**: the navbar shows LAST SYNC with its age (teal fresh, gold
   stale, red failed; hover for each scraper), and the home page shows one chip
   per scraper. Every scraper run is recorded in `scraper_runs`.
@@ -97,14 +128,37 @@ Errors have the shape `{ "error": "message" }`:
 - 403 for a cross-origin write, or for deleting a price not entered by hand.
 - 409 while a refresh is already running.
 - 413 for an oversized body and 415 for a Content-Type other than JSON
-  (`POST /api/odds`).
+  (`POST /api/odds`, `POST /api/bets`, `PATCH /api/bets/[id]`).
 - 500 `{ "error": "Internal error" }` for an unexpected exception, with no
   details; the cause and stack go to the server log.
 
-Writes (`POST /api/refresh`, `POST` and `DELETE /api/odds`) need a Host
+Writes (`POST /api/refresh`, `POST` and `DELETE /api/odds`, `POST /api/bets`,
+`PATCH` and `DELETE /api/bets/[id]`) need a Host
 header of `localhost`, `127.0.0.1`, `::1` or a name listed in
 `UFC_ALLOWED_HOSTS`, and a matching Origin when one is sent. The helpers live
 in `src/lib/api.ts` (`withErrorHandling`, `jsonOk`, `jsonError`, `idParam`).
+
+### Bet ledger API
+
+- `GET /api/bets?status=&limit=&offset=`: settles open bets from the fight
+  results, then returns `{ bets, total, limit, offset, summary, curve }`.
+  `status` is `open`, `won`, `lost` or `void`; `limit` 1 to 200 (default 50);
+  newest first. `summary` (tiles) and `curve` (settled bets in settlement
+  order with the running profit) cover the whole ledger whatever the filter.
+  Each bet carries its legs with the taken price, closing price and CLV.
+- `POST /api/bets` (JSON, 8 KB max): `{ stake, legs: [{ fightId, odds,
+  selection | fighterId, market?, label? }], kind?, modelProbability?, note?,
+  book? }`. `stake` is above 0 (cents); `odds` 1.01 to 1001, decimal or
+  American text; `selection` is `ml:<fighterId>` or a pick (stored as
+  `bet:<normalized pick>`, as in `odds_snapshots`). `kind` (`single` or
+  `parlay`), when sent, must match the number of legs (1, or 2 to 12).
+  Unknown fights are 404; a fighter outside the fight or a repeated leg is
+  400. Returns 201 with the bet.
+- `PATCH /api/bets/[id]` (JSON, 4 KB max): `{ status?, note?, legs?: [{ id,
+  status }] }`. `status` `won`, `lost` or `void` settles by hand (open legs
+  follow a won or void), `open` reopens for re-grading; `note` null clears
+  it; `legs` marks legs (typically GRADE IT ones) and re-settles the bet.
+- `DELETE /api/bets/[id]`: removes the bet and its legs.
 
 ## Tech stack
 
@@ -133,8 +187,8 @@ npm run dev                        # http://localhost:3000
 
 The scraper sites may be unreachable (sandbox, CI) or you may just want a
 populated UI. The offline demo seed fills every table with clearly fictional
-data (events named `Demo ...`, invented fighters, picks, odds, results and
-scraper runs):
+data (events named `Demo ...`, invented fighters, picks, odds, results,
+scraper runs and a few ledger bets, settled and open):
 
 ```bash
 python3 scraper/seed_demo.py           # seed if no demo rows exist yet
@@ -146,7 +200,8 @@ Stdlib only, no venv needed. Dates are relative to today, so rerun with
 `--reset` when the upcoming demo events drift into the past. Useful pages
 after seeding: `/events/1` (upcoming), `/events/1/fights/1` (value panel),
 `/events/4` (past results), `/fighters/29`, `/fighters/compare?a=17&b=23`,
-`/parlay`, `/accuracy`, `/critics`.
+`/parlay`, `/accuracy`, `/critics`, `/ledger`. `--remove` also deletes every
+ledger bet with a leg on a demo fight.
 
 ## Running tests
 
@@ -218,13 +273,13 @@ Scripts run by hand read only the shell environment.
 src/app/                  pages (App Router) and API routes under src/app/api/
   page.tsx                upcoming events (home)
   events/                 /events archive, /events/[id], /events/[id]/fights/[id]
-  accuracy/ critics/ fighters/ parlay/
+  accuracy/ critics/ fighters/ parlay/ ledger/
   api/                    events, archive, fighters (+ search), predictions,
-                          critics/leaderboard, accuracy, odds, value,
+                          critics/leaderboard, accuracy, odds, value, bets,
                           parlay/options, parlay/results, status, refresh
 src/components/           UI components (ui/ holds Skeleton, EmptyState, ErrorState)
 src/lib/                  db and migration runner, odds and Kelly maths, parlay
-                          grading, fighter search helpers, accuracy scoring,
+                          grading, bet ledger (bets.ts, betLedger.ts), fighter search helpers, accuracy scoring,
                           freshness, API helpers, shared types
 database/schema.sql       baseline schema
 database/migrations/      numbered schema migrations

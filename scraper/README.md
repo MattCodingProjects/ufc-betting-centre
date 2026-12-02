@@ -208,7 +208,8 @@ Two environment variables control recording:
     longer listed and without a winner are deleted with their dependent rows
     (`predictions`, `recommended_bets`, `social_posts`, `odds_snapshots`;
     skipped when the card parsed nothing, a fight failed to save or more
-    than half the card would go);
+    than half the card would go); a fight with manual odds or with legs in
+    the bet ledger (`bet_legs`) is kept, with a warning;
   * results pass: finished events drop off the UFC.com listing, so after the
     listing run `scrape_events.py` re-fetches the stored `source_url` of up
     to 3 events dated in the last 4 days that still have a fight with neither
