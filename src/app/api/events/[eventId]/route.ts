@@ -1,11 +1,29 @@
 import { getDb } from "@/lib/db";
-import { idParam, jsonError, jsonOk } from "@/lib/api";
+import { idParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { AI_PICK_CTE } from "@/lib/accuracy";
 import { eventIsPastSql } from "@/lib/eventDates";
+import { assess } from "@/lib/odds";
 
-interface FightResultRow {
+interface FightRow {
+  id: number;
+  fighter_a_id: number;
+  fighter_b_id: number;
   winner_id: number | null;
   ai_pick_id: number | null;
+  fighter_a_probability: number | null;
+  fighter_b_probability: number | null;
+  fighter_a_price: number | null;
+  fighter_b_price: number | null;
+  [column: string]: unknown;
+}
+
+/** Sizing for assess(): only the market view (fair probability, edge) is used here. */
+const NO_SIZING = { bankroll: 0, kellyFraction: 0, maxStakePct: 0 };
+
+/** Fair probability, de-vig flag and edge of one side, through the shared odds maths. */
+function sideValue(pModel: number | null, price: number | null, opposing: number | null) {
+  const a = assess(pModel, price, NO_SIZING, opposing);
+  return { fair: a ? a.pMarket : null, devigged: a ? a.devigged : null, edge: a ? a.edge : null };
 }
 
 /**
@@ -15,8 +33,16 @@ interface FightResultRow {
  * the fighter the AI picked (one AI pick per fight, see src/lib/accuracy.ts).
  * `isPast` uses the same cutoff as /api/events and /api/events/archive;
  * aiCorrect / aiTotal count decided fights that have an AI pick.
+ *
+ * Value columns per side (x = a or b), all null when unknown:
+ * - fighter_x_price: latest moneyline decimal price (odds_snapshots, newest
+ *   captured_at, then highest id);
+ * - fighter_x_fair: market fair probability, de-vigged only when both sides
+ *   are priced and carry a non-negative margin (`market_devigged`), else the
+ *   raw implied probability; same rule as the fight page value panel;
+ * - fighter_x_edge: AI model probability minus fighter_x_fair.
  */
-export async function GET(
+async function getEvent(
   _request: Request,
   { params }: { params: Promise<{ eventId: string }> }
 ) {
@@ -36,7 +62,21 @@ export async function GET(
 
   const fights = db
     .prepare(
-      `WITH ${AI_PICK_CTE}
+      `WITH ${AI_PICK_CTE},
+       latest_ml AS (
+         SELECT fight_id, selection, odds_decimal
+         FROM (
+           SELECT o.fight_id, o.selection, o.odds_decimal,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY o.fight_id, o.selection
+                    ORDER BY o.captured_at DESC, o.id DESC
+                  ) AS rn
+           FROM odds_snapshots o
+           JOIN fights ef ON ef.id = o.fight_id
+           WHERE ef.event_id = ? AND o.selection LIKE 'ml:%'
+         )
+         WHERE rn = 1
+       )
        SELECT f.*,
         fa.name as fighter_a_name, fa.record_wins as fighter_a_wins,
         fa.record_losses as fighter_a_losses, fa.record_draws as fighter_a_draws,
@@ -46,23 +86,40 @@ export async function GET(
         fb.photo_url as fighter_b_photo,
         (SELECT confidence FROM predictions WHERE fight_id = f.id AND source_type = 'ai' AND picked_fighter_id = f.fighter_a_id LIMIT 1) as fighter_a_probability,
         (SELECT confidence FROM predictions WHERE fight_id = f.id AND source_type = 'ai' AND picked_fighter_id = f.fighter_b_id LIMIT 1) as fighter_b_probability,
-        ap.picked_fighter_id as ai_pick_id
+        ap.picked_fighter_id as ai_pick_id,
+        mla.odds_decimal as fighter_a_price,
+        mlb.odds_decimal as fighter_b_price
        FROM fights f
        JOIN fighters fa ON f.fighter_a_id = fa.id
        JOIN fighters fb ON f.fighter_b_id = fb.id
        LEFT JOIN ai_pick ap ON ap.fight_id = f.id
+       LEFT JOIN latest_ml mla ON mla.fight_id = f.id AND mla.selection = 'ml:' || f.fighter_a_id
+       LEFT JOIN latest_ml mlb ON mlb.fight_id = f.id AND mlb.selection = 'ml:' || f.fighter_b_id
        WHERE f.event_id = ?
        ORDER BY f.bout_order DESC`
     )
-    .all(eventId) as FightResultRow[];
+    .all(eventId, eventId) as FightRow[];
 
   let aiCorrect = 0;
   let aiTotal = 0;
-  for (const f of fights) {
-    if (f.winner_id === null || f.ai_pick_id === null) continue;
-    aiTotal += 1;
-    if (f.ai_pick_id === f.winner_id) aiCorrect += 1;
-  }
+  const withValue = fights.map((f) => {
+    if (f.winner_id !== null && f.ai_pick_id !== null) {
+      aiTotal += 1;
+      if (f.ai_pick_id === f.winner_id) aiCorrect += 1;
+    }
+    const a = sideValue(f.fighter_a_probability, f.fighter_a_price, f.fighter_b_price);
+    const b = sideValue(f.fighter_b_probability, f.fighter_b_price, f.fighter_a_price);
+    return {
+      ...f,
+      fighter_a_fair: a.fair,
+      fighter_b_fair: b.fair,
+      fighter_a_edge: a.edge,
+      fighter_b_edge: b.edge,
+      market_devigged: a.devigged,
+    };
+  });
 
-  return jsonOk({ event, fights, isPast: is_past === 1, aiCorrect, aiTotal });
+  return jsonOk({ event, fights: withValue, isPast: is_past === 1, aiCorrect, aiTotal });
 }
+
+export const GET = withErrorHandling("GET /api/events/[eventId]", getEvent);
