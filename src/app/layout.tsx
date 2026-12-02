@@ -38,7 +38,7 @@ export default function RootLayout({
     >
       <body className="font-body bg-ufc-black text-white antialiased">
         <Navbar />
-        <main className="max-w-6xl mx-auto px-7 py-7">{children}</main>
+        <main className="max-w-6xl mx-auto px-4 sm:px-7 py-7">{children}</main>
       </body>
     </html>
   );
