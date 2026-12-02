@@ -391,7 +391,7 @@ function FightersBrowser() {
                   type="button"
                   aria-pressed={scope === s}
                   onClick={() => update({ scope: s })}
-                  className={`${TOGGLE_BASE} flex-1 md:flex-none whitespace-nowrap ${scope === s ? TOGGLE_ON : TOGGLE_OFF} ${s === "all" ? "-ml-px" : ""}`}
+                  className={`${TOGGLE_BASE} flex-1 md:flex-none min-[360px]:whitespace-nowrap ${scope === s ? TOGGLE_ON : TOGGLE_OFF} ${s === "all" ? "-ml-px" : ""}`}
                 >
                   {s === "upcoming" ? "Upcoming cards" : "All fighters"}
                 </button>

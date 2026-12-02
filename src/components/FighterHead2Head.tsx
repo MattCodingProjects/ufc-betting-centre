@@ -43,7 +43,7 @@ export default function FighterHead2Head({
     <div className="border-2 border-white bg-ufc-dark">
       <div className="grid grid-cols-1 lg:grid-cols-2">
         {/* Fighter A */}
-        <div className="grid grid-cols-[120px_1fr] sm:grid-cols-[200px_1fr] border-b-2 lg:border-b-0 lg:border-r-2 border-ufc-border-soft">
+        <div className="grid grid-cols-[min(120px,32vw)_minmax(0,1fr)] sm:grid-cols-[200px_minmax(0,1fr)] border-b-2 lg:border-b-0 lg:border-r-2 border-ufc-border-soft">
           <div className="bg-ufc-darker h-[180px] sm:h-[240px] overflow-hidden">
             <FighterPhoto
               src={fighterA.photo_url}
@@ -56,7 +56,7 @@ export default function FighterHead2Head({
               {contextLabelA.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterA.id}`} className="block">
-              <div className="font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
+              <div className="break-words font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterA.name.toUpperCase()}
               </div>
             </Link>
@@ -85,13 +85,13 @@ export default function FighterHead2Head({
         </div>
 
         {/* Fighter B */}
-        <div className="grid grid-cols-[1fr_120px] sm:grid-cols-[1fr_200px]">
+        <div className="grid grid-cols-[minmax(0,1fr)_min(120px,32vw)] sm:grid-cols-[minmax(0,1fr)_200px]">
           <div className="p-5 text-right">
             <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabelB.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterB.id}`} className="block">
-              <div className="font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
+              <div className="break-words font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterB.name.toUpperCase()}
               </div>
             </Link>

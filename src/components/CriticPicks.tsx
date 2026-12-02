@@ -39,16 +39,16 @@ export default function CriticPicks({
         return (
           <div
             key={`${pick.source_name}-${i}`}
-            className="grid grid-cols-[140px_1fr_100px] items-center px-4 py-3 border-b border-ufc-border-soft last:border-b-0 transition-colors duration-tap"
+            className="grid grid-cols-1 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)_100px] sm:gap-y-0 items-center px-4 py-3 border-b border-ufc-border-soft last:border-b-0 transition-colors duration-tap"
           >
-            <div className="font-display text-body text-white">
+            <div className="min-w-0 break-words font-display text-body text-white">
               {pick.source_name.toUpperCase()}
             </div>
-            <div className="font-body italic text-body text-ufc-gray-1">
+            <div className="min-w-0 break-words font-body italic text-body text-ufc-gray-1">
               {pick.reasoning ? `"${pick.reasoning}"` : ""}
             </div>
             <div
-              className={`font-mono text-label-sm text-right ${pickColor} font-bold`}
+              className={`min-w-0 break-words font-mono text-label-sm sm:text-right ${pickColor} font-bold`}
             >
               {(pickedAName ? fighterAName : fighterBName).toUpperCase()}
             </div>

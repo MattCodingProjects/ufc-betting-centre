@@ -110,23 +110,24 @@ function UpcomingNames({
   edgeName: string;
 }) {
   const names = (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap min-[360px]:flex-nowrap items-center gap-x-3 gap-y-1">
       <span
-        className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
+        className={`max-[359px]:min-w-0 break-words font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
       >
         {aName.toUpperCase()}
       </span>
       <span className="font-mono text-label-sm text-ufc-red">VS</span>
       <span
-        className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
+        className={`max-[359px]:min-w-0 break-words font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
       >
         {bName.toUpperCase()}
       </span>
     </div>
   );
   if (edge === null) return names;
-  // No min-w-0 here: like the bare names block, the wrapper keeps the names'
-  // min-content width so they never run into the percentage column.
+  // Below 360px the compact grid gives this column minmax(0, 1fr) and the
+  // names wrap onto separate lines (breaking long words) instead of
+  // overflowing. From 360px up the column keeps the names' min-content width.
   const surname = edgeName.trim().split(/\s+/).pop() ?? edgeName;
   return (
     <div>
@@ -181,7 +182,7 @@ export default function FightRow({
     const showProb = aFavored === null ? null : aFavored ? probA : probB;
     return (
       <Link href={`/events/${eventId}/fights/${id}`} className="block">
-        <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-4 sm:px-5 py-3.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 sm:gap-4 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
+        <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-4 sm:px-5 py-3.5 grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] min-[360px]:grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 sm:gap-4 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
           {index !== undefined && (
             <span className="font-mono text-label-sm text-ufc-gray-2">
               {String(index).padStart(2, "0")}
@@ -193,7 +194,7 @@ export default function FightRow({
                 <span className="inline-flex items-center gap-2">
                   {aWon && <WinChip size="sm" />}
                   <span
-                    className={`font-display text-lg leading-none ${aLost ? "text-ufc-gray-2" : "text-white"}`}
+                    className={`min-w-0 break-words font-display text-lg leading-none ${aLost ? "text-ufc-gray-2" : "text-white"}`}
                   >
                     {fighterAName.toUpperCase()}
                   </span>
@@ -202,7 +203,7 @@ export default function FightRow({
                 <span className="inline-flex items-center gap-2">
                   {bWon && <WinChip size="sm" />}
                   <span
-                    className={`font-display text-lg leading-none ${bLost ? "text-ufc-gray-2" : "text-white"}`}
+                    className={`min-w-0 break-words font-display text-lg leading-none ${bLost ? "text-ufc-gray-2" : "text-white"}`}
                   >
                     {fighterBName.toUpperCase()}
                   </span>
