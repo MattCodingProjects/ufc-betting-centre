@@ -2,7 +2,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
 import { getDb } from "@/lib/db";
-import { parseRunResult, toSqliteUtc, type RunStatus } from "@/lib/freshness";
+import { parseRunResult, stripRunResult, toSqliteUtc, type RunStatus } from "@/lib/freshness";
 
 const execFileAsync = promisify(execFile);
 
@@ -160,7 +160,9 @@ export async function POST() {
               stdout?: string;
               code?: string | number;
             };
+            // execFile's message repeats stderr; the result line is noise.
             const detail = [error.message, error.stderr, error.stdout]
+              .map(stripRunResult)
               .filter(Boolean)
               .join("\n");
             console.error(`[Refresh] ${step.name} failed:`, detail);

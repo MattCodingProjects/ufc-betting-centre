@@ -10,6 +10,7 @@ import {
   scraperState,
   skipLabel,
   sqliteToIso,
+  stripRunResult,
   toSqliteUtc,
   type ScraperStatus,
 } from "./freshness";
@@ -155,5 +156,13 @@ describe("parseRunResult", () => {
     expect(parseRunResult("UFC_RUN_RESULT {nope")).toBeNull();
     expect(parseRunResult('UFC_RUN_RESULT {"status": "weird"}')).toBeNull();
     expect(parseRunResult('log line\r\nUFC_RUN_RESULT {"scraper":"events","status":"partial"}\r\n')?.status).toBe("partial");
+  });
+});
+
+describe("stripRunResult", () => {
+  it("drops result lines and keeps the rest", () => {
+    const text = 'ERROR boom\nUFC_RUN_RESULT {"status": "failed"}\nlast';
+    expect(stripRunResult(text)).toBe("ERROR boom\nlast");
+    expect(stripRunResult(undefined)).toBe("");
   });
 });

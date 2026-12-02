@@ -261,6 +261,15 @@ export interface RunResult {
   recorded: boolean;
 }
 
+/** Removes UFC_RUN_RESULT lines (machine-readable, noise in error text). */
+export function stripRunResult(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith(RUN_RESULT_PREFIX))
+    .join("\n");
+}
+
 /**
  * Finds the last `UFC_RUN_RESULT {json}` line in a scraper's stdout. This is
  * the status the script computed and recorded in scraper_runs; reading it

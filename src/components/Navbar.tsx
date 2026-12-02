@@ -2,23 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useFreshness, scraperLine } from "@/components/FreshnessStrip";
+import { STATE_BG, STATE_TEXT, ageLabel, parseSqliteUtc, type OverallState } from "@/lib/freshness";
+
+/** "LAST SYNC · 2H AGO" text, state and per-scraper tooltip for the navbar. */
+function useLastSync(): { text: string; state: OverallState; title: string } {
+  const { status, error } = useFreshness();
+  if (!status) {
+    return {
+      text: error ? "LAST SYNC · --" : "LAST SYNC · ...",
+      state: "never",
+      title: error ? "Status unavailable" : "Loading status",
+    };
+  }
+  const now = parseSqliteUtc(status.generated_at) ?? new Date();
+  const lines = status.scrapers.map((s) => scraperLine(s, status.generated_at));
+  if (error) lines.push("(status refresh failed; showing the last known state)");
+  const age = ageLabel(status.last_sync_at, now);
+  return {
+    text: age ? `LAST SYNC · ${age}` : "NEVER SYNCED",
+    state: age ? status.overall : "never",
+    title: lines.join("\n"),
+  };
+}
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [now, setNow] = useState<string>("");
-
-  useEffect(() => {
-    function tick() {
-      const d = new Date();
-      const hh = String(d.getUTCHours()).padStart(2, "0");
-      const mm = String(d.getUTCMinutes()).padStart(2, "0");
-      setNow(`${hh}:${mm} GMT`);
-    }
-    tick();
-    const id = setInterval(tick, 60000);
-    return () => clearInterval(id);
-  }, []);
+  const sync = useLastSync();
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -53,8 +63,17 @@ export default function Navbar() {
           </Link>
         </div>
       </div>
-      <div className="hidden sm:block font-mono text-label-sm text-ufc-gray-2">
-        LAST SYNC · {now}
+      <div
+        data-last-sync
+        data-state={sync.state}
+        title={sync.title}
+        className="flex items-center gap-2 font-mono text-label-sm shrink-0 cursor-help"
+      >
+        <span aria-hidden className={`inline-block w-2 h-2 ${STATE_BG[sync.state]}`} />
+        <span className={`hidden sm:inline whitespace-nowrap ${STATE_TEXT[sync.state]}`}>
+          {sync.text}
+        </span>
+        <span className="sr-only sm:hidden">{sync.text}</span>
       </div>
     </nav>
   );

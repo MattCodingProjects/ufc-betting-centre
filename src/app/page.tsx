@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
 import PredictionAccuracy from "@/components/PredictionAccuracy";
+import FreshnessStrip, { REFRESHED_EVENT } from "@/components/FreshnessStrip";
+import { skipLabel } from "@/lib/freshness";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -30,8 +32,11 @@ interface RefreshStep {
 }
 
 interface StepResult {
-  status: "success" | "error";
+  /** Run status the script recorded (scraper_runs.status); error: non-zero exit. */
+  status: "success" | "partial" | "skipped" | "error";
   errorTail: string | null;
+  /** "NO API KEY" etc. for skipped steps. */
+  skipLabel: string | null;
 }
 
 interface RefreshProgress {
@@ -40,6 +45,8 @@ interface RefreshProgress {
   results: Record<string, StepResult>;
   status: "idle" | "running" | "done" | "error";
   message: string | null;
+  /** Colour of the closing message: done with skipped or partial steps is gold. */
+  tone: "ok" | "warn" | "error";
 }
 
 const IDLE_PROGRESS: RefreshProgress = {
@@ -48,7 +55,61 @@ const IDLE_PROGRESS: RefreshProgress = {
   results: {},
   status: "idle",
   message: null,
+  tone: "ok",
 };
+
+/** step_complete -> StepResult. Older servers send only status. */
+function stepResultOf(data: {
+  status?: unknown;
+  run_status?: unknown;
+  skip_reason?: unknown;
+  error?: unknown;
+}): StepResult {
+  if (data.status !== "success") {
+    return { status: "error", errorTail: errorTailOf(data.error), skipLabel: null };
+  }
+  if (data.run_status === "skipped") {
+    return {
+      status: "skipped",
+      errorTail: null,
+      skipLabel: skipLabel(typeof data.skip_reason === "string" ? data.skip_reason : null),
+    };
+  }
+  return {
+    status: data.run_status === "partial" ? "partial" : "success",
+    errorTail: null,
+    skipLabel: null,
+  };
+}
+
+/** Closing message and tone from the final step results. */
+function doneMessage(
+  steps: RefreshStep[],
+  results: Record<string, StepResult>
+): { message: string; tone: RefreshProgress["tone"] } {
+  const all = Object.values(results);
+  const ran = all.filter((r) => r.status !== "skipped");
+  if (ran.length > 0 && ran.every((r) => r.status === "error")) {
+    return { message: "Update failed. Every step failed.", tone: "error" };
+  }
+  if (all.some((r) => r.status === "error")) {
+    return { message: "Partial update. Some steps failed.", tone: "warn" };
+  }
+  if (all.some((r) => r.status === "partial")) {
+    return { message: "Partial update. Some items failed.", tone: "warn" };
+  }
+  const skipped = steps.filter((st) => results[st.key]?.status === "skipped");
+  if (skipped.length > 0) {
+    const names = skipped
+      .map((st) => {
+        const label = results[st.key].skipLabel;
+        return label ? `${st.name} (${label})` : st.name;
+      })
+      .join(", ");
+    return { message: `Data updated. Skipped: ${names}.`, tone: "warn" };
+  }
+  return { message: "All data updated successfully!", tone: "ok" };
+}
 
 /** Last three lines of a step's error, joined for a one-line display. */
 function errorTailOf(error: unknown): string | null {
@@ -99,6 +160,7 @@ export default function EventsPage() {
       currentKey: null,
       status: "error",
       message,
+      tone: "error",
     }));
     resetProgressLater(5000);
   }
@@ -106,6 +168,15 @@ export default function EventsPage() {
   async function handleRefresh() {
     setProgress({ ...IDLE_PROGRESS, status: "running" });
 
+    try {
+      await runRefresh();
+    } finally {
+      // Navbar and FreshnessStrip reload /api/status on this event.
+      window.dispatchEvent(new Event(REFRESHED_EVENT));
+    }
+  }
+
+  async function runRefresh() {
     try {
       const res = await fetch("/api/refresh", { method: "POST" });
       if (res.status === 409) {
@@ -156,26 +227,18 @@ export default function EventsPage() {
           } else if (data.type === "progress") {
             setProgress((prev) => ({ ...prev, currentKey: String(data.key) }));
           } else if (data.type === "step_complete") {
-            const result: StepResult = {
-              status: data.status === "success" ? "success" : "error",
-              errorTail:
-                data.status === "success" ? null : errorTailOf(data.error),
-            };
+            const result = stepResultOf(data);
             setProgress((prev) => ({
               ...prev,
               results: { ...prev.results, [String(data.key)]: result },
             }));
           } else if (data.type === "done") {
             finished = true;
-            const msg =
-              data.status === "complete"
-                ? "All data updated successfully!"
-                : "Partial update. Some steps failed.";
             setProgress((prev) => ({
               ...prev,
               currentKey: null,
               status: "done",
-              message: msg,
+              ...doneMessage(prev.steps, prev.results),
             }));
             await loadEvents({ silent: events.length > 0 });
             resetProgressLater(4000);
@@ -233,6 +296,8 @@ export default function EventsPage() {
         </button>
       </div>
 
+      <FreshnessStrip className="-mt-3 mb-6" />
+
       {/* Refresh progress panel */}
       {(isRunning ||
         progress.status === "done" ||
@@ -260,6 +325,8 @@ export default function EventsPage() {
               const result = progress.results[st.key];
               const completed = !!result;
               const failed = result?.status === "error";
+              const skipped = result?.status === "skipped";
+              const partial = result?.status === "partial";
               const errorTail = failed ? result.errorTail : null;
               const isCurrent =
                 isRunning && progress.currentKey === st.key && !completed;
@@ -267,12 +334,21 @@ export default function EventsPage() {
                 <div
                   key={st.key}
                   data-refresh-step={st.key}
+                  data-step-status={result?.status}
                   className="font-mono text-label-sm"
                 >
-                  <div className="flex items-center gap-2">
-                    {completed ? (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    {skipped ? (
+                      <span className="text-ufc-gold">-</span>
+                    ) : completed ? (
                       <span
-                        className={failed ? "text-ufc-red" : "text-ufc-teal"}
+                        className={
+                          failed
+                            ? "text-ufc-red"
+                            : partial
+                              ? "text-ufc-gold"
+                              : "text-ufc-teal"
+                        }
                       >
                         {failed ? "✗" : "✓"}
                       </span>
@@ -294,6 +370,16 @@ export default function EventsPage() {
                     >
                       {st.name.toUpperCase()}
                     </span>
+                    {skipped && (
+                      <span className="text-ufc-gold" data-step-badge>
+                        SKIPPED{result.skipLabel ? ` · ${result.skipLabel}` : ""}
+                      </span>
+                    )}
+                    {partial && (
+                      <span className="text-ufc-gold" data-step-badge>
+                        PARTIAL
+                      </span>
+                    )}
                   </div>
                   {errorTail && (
                     <div className="font-mono text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
@@ -307,7 +393,11 @@ export default function EventsPage() {
           {progress.message && (
             <p
               className={`font-mono text-label-sm mt-3 ${
-                progress.status === "error" ? "text-ufc-red" : "text-ufc-teal"
+                progress.tone === "error"
+                  ? "text-ufc-red"
+                  : progress.tone === "warn"
+                    ? "text-ufc-gold"
+                    : "text-ufc-teal"
               }`}
             >
               {progress.message.toUpperCase()}
