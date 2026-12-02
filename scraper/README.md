@@ -8,10 +8,10 @@ script's exit code (0 = success, anything else = that step shows as failed):
 
 | Step | Script | Reads | Writes |
 |------|--------|-------|--------|
-| 1 | `scrape_events.py` | ufc.com/events and each event page | `events`, `fighters` (names), `fights` |
-| 2 | `scrape_fighters.py` | ufc.com/athlete/<slug> for the next event's fighters | `fighters` stats |
+| 1 | `scrape_events.py` | ufc.com/events and each event page, plus the stored page of up to 3 events from the last 4 days still missing results | `events`, `fighters` (names), `fights` (card, winner, `result_method` / `result_round` / `result_time` / `result_detail`) |
+| 2 | `scrape_fighters.py` | ufc.com/athlete/<slug> for the next event's fighters (new, still without stats, or with stats older than `FIGHTER_STATS_MAX_AGE_DAYS`) | `fighters` stats |
 | 3 | `scrape_social.py` | reddit.com search JSON (r/MMA, r/MMAbetting) | `social_posts` |
-| 4 | `scrape_critics.py` | betmma.tips, duckduckgo.com (to find the article), mmajunkie.usatoday.com | `predictions` (`source_type='critic'`) |
+| 4 | `scrape_critics.py` | betmma.tips, duckduckgo.com (to find the article), mmajunkie.usatoday.com | `predictions` (`source_type='critic'`, BetMMA rows with `odds_decimal`), `odds_snapshots` (BetMMA consensus moneyline) |
 | 5 | `analyze.py` | the DB, plus the Claude API | `predictions` (`source_type='ai'`), `recommended_bets` |
 
 `seed_demo.py` is separate: it fills the database with clearly fictional demo
@@ -24,7 +24,30 @@ python3 -m venv scraper/venv
 scraper/venv/bin/pip install -r scraper/requirements-dev.txt   # or requirements.txt without pytest
 ```
 
-The Anthropic SDK pinned here (2.x) needs Python 3.10 or newer.
+The Anthropic SDK pinned here (2.x) needs Python 3.10 or newer. Reddit is
+read through its public JSON endpoints with `requests`; no Reddit SDK (PRAW)
+or API credentials are needed.
+
+### Reddit User-Agent (set this before running `scrape_social.py` live)
+
+Reddit asks every API client for a unique, descriptive User-Agent in the form
+`<platform>:<app id>:<version> (by /u/<reddit username>)` and throttles or
+blocks generic ones. The default is
+
+```
+script:ufc-betting-centre:v1.0 (by /u/your_reddit_username)
+```
+
+where `your_reddit_username` is a placeholder, not a real account. Set your
+own before running the scraper against reddit.com, for example in the
+environment the dashboard is started from (the refresh route passes its
+environment on to the scrapers):
+
+```bash
+export REDDIT_USER_AGENT="script:ufc-betting-centre:v1.0 (by /u/<your username>)"
+```
+
+An empty or blank value falls back to the default.
 
 ## Running a scraper by hand
 
@@ -53,6 +76,8 @@ critic page is logged and skipped; the rest of the run continues.
 | `SCRAPER_RUN_DEADLINE` | `540` | seconds after which a scraper's HTTP client makes no new request (`0` disables) |
 | `AI_RUN_DEADLINE` | `540` | seconds the whole `analyze.py` run may take (`0` disables) |
 | `FIGHTER_RECHECK_DAYS` | `7` | `scrape_fighters.py` re-checks fighters still without stats after this many days |
+| `FIGHTER_STATS_MAX_AGE_DAYS` | `14` | `scrape_fighters.py` re-fetches next-event fighters whose stats are older than this (`0` re-fetches every run) |
+| `REDDIT_USER_AGENT` | `script:ufc-betting-centre:v1.0 (by /u/your_reddit_username)` | `scrape_social.py` (see "Reddit User-Agent" above) |
 | `SCRAPER_LOG_LEVEL` | `INFO` | `DEBUG` also logs every request |
 | `ANTHROPIC_API_KEY` | none | `analyze.py` |
 | `UFC_AI_MODEL` | `claude-opus-5-5` | `analyze.py` (for example `claude-sonnet-5-5` or `claude-haiku-5-5`) |
@@ -80,21 +105,57 @@ critic page is logged and skipped; the rest of the run continues.
   and idempotent upserts, so re-running a scraper never duplicates rows:
   * events are keyed by name, and an event renamed on UFC.com (a Fight
     Night whose main event changed) is renamed in place: matched by its
-    UFC.com URL (`events.source_url`, a nullable column `common.get_db` adds
-    with an idempotent `ALTER TABLE`), or for older rows without a URL by
-    the same date plus a shared bout; an empty scraped date or location
-    never overwrites a known one;
+    UFC.com URL (`events.source_url`, added by migration
+    `database/migrations/0001_events_source_url.sql`), or for older rows
+    without a URL by the same date plus a shared bout; an empty scraped date
+    or location never overwrites a known one;
   * fights are keyed by event plus fighter pair in either corner order; a
-    known winner is never cleared; after a card is parsed, fights no longer
-    listed and without a winner are deleted with their dependent rows
-    (skipped when the card parsed nothing, a fight failed to save or more
+    known winner or result field (method, round, time, detail) is never
+    cleared by a scrape that lacks it; after a card is parsed, fights no
+    longer listed and without a winner are deleted with their dependent rows
+    (`predictions`, `recommended_bets`, `social_posts`, `odds_snapshots`;
+    skipped when the card parsed nothing, a fight failed to save or more
     than half the card would go);
+  * results pass: finished events drop off the UFC.com listing, so after the
+    listing run `scrape_events.py` re-fetches the stored `source_url` of up
+    to 3 events dated in the last 4 days that still have a fight with neither
+    a winner nor a `result_method` (newest first, skipping any page already
+    fetched in the run). It only updates the winner and result columns of
+    fights already in the database: no fight is inserted, changed or pruned,
+    and a failed fetch is logged in a `results summary` line without failing
+    the run;
+  * result methods are normalised to `KO/TKO`, `Submission`, `Decision`,
+    `DQ`, `Draw` or `No Contest` with the rest of the text in
+    `result_detail` (`Decision - Unanimous` gives `Decision` / `Unanimous`);
+    a draw or no contest comes from both corners' outcome markers and keeps
+    the method text as the detail; an unknown method stores no method and
+    the raw text as the detail;
   * fighters are keyed by their unique name; a fighter checked but still
-    without any stats is fetched again after `FIGHTER_RECHECK_DAYS`;
+    without any stats is fetched again after `FIGHTER_RECHECK_DAYS`, and a
+    next-event fighter whose stats are older than
+    `FIGHTER_STATS_MAX_AGE_DAYS` is fetched again (a 404 then keeps the old
+    stats);
   * social posts are replaced per fight, only for fights where every search
     succeeded; critic picks are replaced per source (BetMMA, MMA Junkie),
     only for sources that answered with at least one pick; so a full or
     partial outage keeps the previous data;
+  * critic picks are matched to a fighter on whole name tokens with accents
+    folded: the full name, else the surname, else every token of the pick
+    being a token of the name (`Khamzat` matches `Khamzat Chimaev`, `Reyes`
+    matches `Calloway-Reyes`, but `Dan` no longer matches `Jordan`); a pick
+    that fits both corners equally is dropped;
+  * BetMMA handicapper picks store the quoted price in
+    `predictions.odds_decimal`. Each run also appends one `odds_snapshots`
+    row per fight side that has prices: the median of every handicapper
+    price quoted for that side (negative-ROI handicappers included, since
+    the price is the market's), `source='betmma'`, `market='moneyline'`,
+    `selection='ml:<fighter_id>'`, `label` the fighter's name, `book='BetMMA
+    consensus'`. Snapshots are history and are never replaced; a side gets a
+    new row only when its median moved by at least 0.01 since its last
+    BetMMA snapshot. Selection keys come from `selection.py`, shared with
+    `seed_demo.py` (free-text bets use `normalize_selection`, which must
+    match the TypeScript version; see
+    `tests/fixtures/selection_normalization.json`);
   * AI rows and bets for a fight are replaced only after Claude returns a
     valid answer.
 
@@ -125,7 +186,9 @@ temporary SQLite file built from `database/schema.sql`, and `database/ufc.db`
 is never opened. They cover the parsers (against fixtures), slug generation
 with diacritics, date parsing, idempotent upserts, the retry, backoff,
 `Retry-After` and circuit-breaker logic, failure isolation, the AI row
-ordering, and a `seed_demo.py` run against a temp database.
+ordering, the BetMMA price and consensus-snapshot rules, fight result
+parsing and the results pass, stale-stats re-fetching, the Reddit User-Agent
+setting, and a `seed_demo.py` run against a temp database.
 
 ## Live selectors were NOT verified
 
@@ -139,3 +202,22 @@ sites still use it. Before relying on a scraper, run it once against the live
 site with `SCRAPER_LOG_LEVEL=DEBUG` and check its summary line. When a site
 changes, save a real page into `tests/fixtures/` (trimmed, with a header comment
 saying where and when it was captured) and update the parser and its test.
+
+Selectors and formats added without any live page to check them against, the
+first things to verify once the sites are reachable:
+
+* `scrape_events.py` results: `.c-listing-fight__result-text.round`,
+  `.time` and `.method` inside each `.c-listing-fight`, the
+  `.c-listing-fight__outcome--draw` and `--no-contest` (or `--nc`) corner
+  markers, and method text shaped like `KO/TKO - Punches` or
+  `Decision - Unanimous` (fixture `ufc_event_card_results.html`, marked
+  synthetic). If ufc.com uses other class names, results stay empty (nothing
+  is cleared) and the results pass keeps re-fetching up to 3 recent events
+  per run until they are 4 days old.
+* The existing winner detection still assumes the blue corner is listed
+  first on ufc.com.
+* `scrape_critics.py` prices: the `{units}u @{decimal odds}` text after each
+  BetMMA handicapper link (fixture `betmma_tips.html`). American odds or a
+  different layout would leave `odds_decimal` empty and add no snapshots.
+* Reddit: check that requests with your `REDDIT_USER_AGENT` are answered
+  (not 429 or 403) before relying on `scrape_social.py`.
