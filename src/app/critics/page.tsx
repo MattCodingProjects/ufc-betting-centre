@@ -108,10 +108,14 @@ function ViewTabs({ view }: { view: View }) {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
     const i = TABS.findIndex((t) => t.id === view);
-    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    let next: (typeof TABS)[number];
+    if (e.key === "ArrowRight") next = TABS[(i + 1) % TABS.length];
+    else if (e.key === "ArrowLeft") next = TABS[(i + TABS.length - 1) % TABS.length];
+    else if (e.key === "Home") next = TABS[0];
+    else if (e.key === "End") next = TABS[TABS.length - 1];
+    else return;
+    e.preventDefault();
     select(next.id);
     document.getElementById(`critics-tab-${next.id}`)?.focus();
   }
@@ -329,8 +333,17 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
   const loading =
     !eventsFailed && (events === null || (selectedEventId !== null && !loaded && !cardFailure));
 
+  const cardStatus = loading
+    ? "Loading critic picks"
+    : loaded?.event
+      ? `Showing ${loaded.event.name}: ${critics.length} ${critics.length === 1 ? "critic" : "critics"}, ${fights.length} ${fights.length === 1 ? "fight" : "fights"}`
+      : "";
+
   return (
     <div data-loaded-event={loaded?.event?.id ?? undefined}>
+      <p role="status" className="sr-only">
+        {cardStatus}
+      </p>
       {chips.length > 0 && (
         <div className="mb-8 flex flex-wrap gap-2">
           {chips.map((ev) => {
@@ -348,15 +361,15 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
                 }`}
               >
-                <div className="font-bold">{ev.name.toUpperCase()}</div>
-                <div
-                  className={`text-label-sm ${
+                <span className="block font-bold">{ev.name.toUpperCase()}</span>
+                <span
+                  className={`block text-label-sm ${
                     active ? "" : "text-ufc-gray-2 group-hover:text-white"
                   }`}
                 >
                   {ev.past ? "RESULTS · " : ""}
                   {formatDate(ev.date)}
-                </div>
+                </span>
               </button>
             );
           })}
