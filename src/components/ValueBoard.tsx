@@ -29,12 +29,13 @@ const BET_TYPE_LABELS: Record<string, string> = {
 };
 
 /*
- * At default text spacing every row has the same height at a given width,
- * so the loading block can reserve exactly the height of a full board:
- * ROW_H per row plus the list gap. Below md a row is two lines of names
- * plus a 3 x 2 metric grid; from lg up it is one line. Rows use a minimum
- * height, not a fixed one, so user text spacing can grow them instead of
- * clipping the text.
+ * From lg up every row has the same height at default text spacing (the
+ * label and sub-line truncate), so the loading block reserves exactly the
+ * height of a full board: ROW_H per row plus the list gap. Below lg the label
+ * and sub-line wrap rather than truncate, so ROW_H there is a minimum: a row
+ * is at least two lines of names plus a 3 x 2 metric grid. Rows use a minimum
+ * height, not a fixed one, so wrapping or user text spacing can grow them
+ * instead of clipping the text.
  */
 const ROW_CLASS = "min-h-[148px] lg:min-h-[64px]";
 const LIST_GAP = "flex flex-col gap-2";
@@ -146,10 +147,10 @@ function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; set
             {String(rank).padStart(2, "0")}
           </span>
           <div className="min-w-0">
-            <div className="font-display text-lg leading-none text-white truncate" title={spot.label}>
+            <div className="font-display text-lg leading-none text-white break-words lg:truncate" title={spot.label}>
               {spot.label.toUpperCase()}
             </div>
-            <div className="font-mono text-label-sm text-ufc-gray-2 mt-1 truncate" title={sub}>
+            <div className="font-mono text-label-sm text-ufc-gray-2 mt-1 break-words lg:truncate" title={sub}>
               {sub}
             </div>
           </div>

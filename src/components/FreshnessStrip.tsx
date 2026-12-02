@@ -47,14 +47,24 @@ export function scraperLine(s: ScraperStatus, generatedAt: string): string {
   return `${s.label}: ${STATE_LABEL[s.state]}${age ? `, ${age}` : ""}${msg}`;
 }
 
-function chipTitle(s: ScraperStatus, generatedAt: string): string {
-  const lines = [scraperLine(s, generatedAt)];
+/** Last good run and newest data: the tooltip lines below the status line. */
+function historyLines(s: ScraperStatus, generatedAt: string): string[] {
   const now = parseSqliteUtc(generatedAt) ?? new Date();
   const good = ageLabel(s.last_success_at, now);
-  lines.push(`Last good run: ${good ?? "never"} (stale after ${s.stale_after_hours}h)`);
+  const lines = [`Last good run: ${good ?? "never"} (stale after ${s.stale_after_hours}h)`];
   const data = ageLabel(s.data_updated_at, now);
   if (data) lines.push(`Newest data: ${data}`);
-  return lines.join("\n");
+  return lines;
+}
+
+function chipTitle(s: ScraperStatus, generatedAt: string): string {
+  return [scraperLine(s, generatedAt), ...historyLines(s, generatedAt)].join("\n");
+}
+
+/** What the chip does not show: the run message and the history lines. */
+function chipDetails(s: ScraperStatus, generatedAt: string): string {
+  const message = s.latest?.message ? [s.latest.message] : [];
+  return [...message, ...historyLines(s, generatedAt)].join(". ");
 }
 
 const CHIP = "inline-flex items-center gap-1.5 border px-2 py-1 whitespace-nowrap";
@@ -88,6 +98,8 @@ export default function FreshnessStrip({ className = "" }: { className?: string 
                     {age === "JUST NOW" ? "NOW" : age.replace(" AGO", "")}
                   </span>
                 )}
+                {/* The title tooltip is mouse-only; the same details for everyone else. */}
+                <span className="sr-only">. {chipDetails(s, status.generated_at)}.</span>
               </span>
             );
           })
