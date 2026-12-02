@@ -11,6 +11,9 @@ An extra exposes:
     remove(db, fight_ids) optional; delete what apply() created for the given
                           demo fight ids (called by --remove and --reset before
                           the core demo rows go); returns {label: row count}
+    ORDER: int            optional, default 0; extras run in (ORDER, name)
+                          order, so an extra that reads rows another extra
+                          writes (bets reads odds and results) sets a higher one
 
 ctx (types.SimpleNamespace) carries: seed, now (aware UTC datetime, no
 microseconds), today, events (seed_demo.EVENTS after seeding, with "id",
@@ -27,7 +30,7 @@ _DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_extras():
-    """Extra modules in file name order, after checking their SEED_OFFSETs."""
+    """Extra modules in (ORDER, file name) order, after checking their SEED_OFFSETs."""
     modules = []
     for info in sorted(pkgutil.iter_modules([_DIR]), key=lambda m: m.name):
         if info.name.startswith("_"):
@@ -36,6 +39,7 @@ def load_extras():
         if not hasattr(mod, "apply") or not isinstance(getattr(mod, "SEED_OFFSET", None), int):
             raise RuntimeError(f"demo extra {info.name} needs apply(db, ctx) and an int SEED_OFFSET")
         modules.append(mod)
+    modules.sort(key=lambda m: getattr(m, "ORDER", 0))  # stable: names stay in order
     offsets = [m.SEED_OFFSET for m in modules]
     if len(set(offsets)) != len(offsets) or 0 in offsets:
         raise RuntimeError(f"demo extras need unique non-zero SEED_OFFSETs, got {offsets}")

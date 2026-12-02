@@ -43,10 +43,10 @@ CORE_COUNTS = {"events": 5, "fighters": 88, "fights": 50, "predictions": 326,
 # seed computes from today (events.date, fighters.dob) change at midnight UTC.
 TIME_COLUMNS = {"created_at", "updated_at", "fetched_at", "posted_at", "captured_at",
                 "started_at", "finished_at", "applied_at", "last_checked_at",
-                "date", "dob"}
+                "placed_at", "settled_at", "date", "dob"}
 # Every table the determinism tests dump.
 DUMPED_TABLES = ["events", "fighters", "fights", "predictions", "recommended_bets",
-                 "social_posts", "odds_snapshots", "scraper_runs"]
+                 "social_posts", "odds_snapshots", "scraper_runs", "bets", "bet_legs"]
 
 
 def run_seed(db_path, *args):
@@ -184,7 +184,8 @@ def test_dump_does_not_depend_on_the_clock(tmp_path, monkeypatch):
 
 def test_extras_have_unique_seed_offsets():
     names = [m.__name__.rsplit(".", 1)[-1] for m in load_extras()]
-    assert names == ["odds", "results", "scraper_runs"]
+    # bets has ORDER 10: it reads the prices and results the others write.
+    assert names == ["odds", "results", "scraper_runs", "bets"]
     offsets = [m.SEED_OFFSET for m in load_extras()]
     assert len(set(offsets)) == len(offsets) and 0 not in offsets
 
@@ -332,6 +333,64 @@ def test_scraper_runs(seeded):
         assert older[0]["finished_at"] < r["finished_at"]
 
 
+def test_demo_bets(seeded):
+    now = datetime.now(timezone.utc)
+    bets = seeded.execute("SELECT * FROM bets ORDER BY id").fetchall()
+    legs = seeded.execute("SELECT * FROM bet_legs ORDER BY id").fetchall()
+    assert len(bets) == 11 and len(legs) == 13
+    by_bet = {}
+    for leg in legs:
+        by_bet.setdefault(leg["bet_id"], []).append(leg)
+    assert all(b["book"] == "DemoBook" for b in bets)
+
+    settled = [b for b in bets if b["status"] != "open"]
+    opened = [b for b in bets if b["status"] == "open"]
+    assert len(settled) == 7 and len(opened) == 4
+    assert {b["kind"] for b in settled} == {"single", "parlay"}
+    assert {b["kind"] for b in opened} == {"single", "parlay"}
+    assert {b["status"] for b in settled} == {"won", "lost"}
+
+    for b in bets:
+        bl = by_bet[b["id"]]
+        assert (b["kind"] == "parlay") == (len(bl) > 1)
+        product = 1.0
+        for leg in bl:
+            product *= leg["odds_decimal"]
+            assert 1.01 <= leg["odds_decimal"] <= 1001
+            # Every leg has a price history for CLV.
+            assert seeded.execute(
+                "SELECT COUNT(*) FROM odds_snapshots WHERE fight_id = ? AND selection = ?",
+                (leg["fight_id"], leg["selection"])).fetchone()[0] > 0
+        assert b["odds_decimal"] == round(product, 4)
+        assert parse_ts(b["placed_at"]) < now
+
+        if b["status"] == "open":
+            assert b["settled_at"] is None and b["payout"] is None
+            assert all(leg["status"] == "open" for leg in bl)
+            continue
+        # Settled bets match how GET /api/bets grades moneylines.
+        for leg in bl:
+            assert leg["selection"].startswith("ml:")
+            winner = seeded.execute("SELECT winner_id FROM fights WHERE id = ?",
+                                    (leg["fight_id"],)).fetchone()[0]
+            assert leg["status"] == ("won" if winner == int(leg["selection"][3:]) else "lost")
+        won = all(leg["status"] == "won" for leg in bl)
+        assert b["status"] == ("won" if won else "lost")
+        assert b["payout"] == (round(b["stake"] * product, 2) if won else 0)
+        assert parse_ts(b["placed_at"]) < parse_ts(b["settled_at"]) < now
+        event_date = seeded.execute(
+            "SELECT e.date FROM fights f JOIN events e ON e.id = f.event_id WHERE f.id = ?",
+            (bl[0]["fight_id"],)).fetchone()[0]
+        assert b["placed_at"] < f"{event_date} 22:00:00"
+
+    # Open bets sit on upcoming cards; one backs a recommended (non-moneyline) pick.
+    open_legs = [leg for b in opened for leg in by_bet[b["id"]]]
+    assert any(leg["selection"].startswith("bet:") for leg in open_legs)
+    for leg in open_legs:
+        assert seeded.execute("SELECT winner_id FROM fights WHERE id = ?",
+                              (leg["fight_id"],)).fetchone()[0] is None
+
+
 # ---------------------------------------------------------------------------
 # --remove / --reset
 # ---------------------------------------------------------------------------
@@ -353,9 +412,12 @@ def test_remove_cleans_extras_and_keeps_other_rows(tmp_path):
 
     out = run_seed(db_path, "--remove")
     assert "odds_snapshots=365" in out and "scraper_runs=10" in out and "fight_results=20" in out
+    assert "bets=11" in out
     conn = sqlite3.connect(db_path)
     try:
         assert conn.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM bets").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM bet_legs").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM fights").fetchone()[0] == 0
         assert conn.execute("SELECT origin FROM scraper_runs").fetchall() == [("script",)]
     finally:

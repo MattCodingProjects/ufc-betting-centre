@@ -419,7 +419,7 @@ def demo_fight_ids(db, event_ids):
 # Tables whose AUTOINCREMENT counter restarts when --remove leaves them empty.
 SEQUENCE_TABLES = (
     "events", "fighters", "fights", "predictions", "recommended_bets", "social_posts",
-    "odds_snapshots", "scraper_runs",
+    "odds_snapshots", "scraper_runs", "bets", "bet_legs",
 )
 
 
@@ -626,7 +626,7 @@ def apply_extras(db, pool, now):
 def print_summary(db):
     print("\nTable row counts (whole database):")
     for t in ("events", "fighters", "fights", "predictions", "recommended_bets", "social_posts",
-              "odds_snapshots", "scraper_runs"):
+              "odds_snapshots", "scraper_runs", "bets", "bet_legs"):
         print(f"  {t:<17} {db.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]}")
     extras = db.execute(
         """SELECT (SELECT COUNT(*) FROM fights WHERE result_method IS NOT NULL),
