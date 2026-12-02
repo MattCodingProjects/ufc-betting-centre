@@ -18,6 +18,42 @@ interface Props {
   recommendedBetPick?: string | null;
   recommendedBetConfidence?: number | null;
   variant?: "full" | "compact";
+  /**
+   * Result props, all optional. Without them the row renders exactly as the
+   * upcoming card. `winnerSide` marks the winner with a W chip and dims the
+   * loser; `resultLabel` (e.g. "SUBMISSION · R3 4:25", "DRAW") shows the
+   * result; `aiCorrect` (null when the AI made no pick or the fight has no
+   * winner) shows whether the AI pick won.
+   */
+  winnerSide?: "a" | "b" | null;
+  resultLabel?: string | null;
+  aiCorrect?: boolean | null;
+}
+
+function WinChip({ size }: { size: "sm" | "md" }) {
+  const box = size === "md" ? "w-7 h-7 text-display-sm" : "w-5 h-5 text-base";
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center bg-ufc-teal text-ufc-black font-display leading-none align-middle ${box}`}
+    >
+      <span aria-hidden="true">W</span>
+      <span className="sr-only">(winner)</span>
+    </span>
+  );
+}
+
+function AiResult({ correct }: { correct: boolean }) {
+  return correct ? (
+    <span className="font-mono text-label-md text-ufc-teal whitespace-nowrap">
+      AI <span aria-hidden="true">✓</span>
+      <span className="sr-only">pick correct</span>
+    </span>
+  ) : (
+    <span className="font-mono text-label-md text-ufc-red whitespace-nowrap">
+      AI <span aria-hidden="true">✗</span>
+      <span className="sr-only">pick wrong</span>
+    </span>
+  );
 }
 
 export default function FightRow({
@@ -37,6 +73,9 @@ export default function FightRow({
   recommendedBetPick = null,
   recommendedBetConfidence = null,
   variant = "full",
+  winnerSide = null,
+  resultLabel = null,
+  aiCorrect = null,
 }: Props) {
   const probA = fighterAProbability
     ? Math.round(fighterAProbability * 100)
@@ -45,6 +84,11 @@ export default function FightRow({
     ? Math.round(fighterBProbability * 100)
     : null;
   const aFavored = probA !== null && probB !== null ? probA >= probB : null;
+  const hasResult = winnerSide !== null || resultLabel !== null;
+  const aWon = winnerSide === "a";
+  const bWon = winnerSide === "b";
+  const aLost = bWon;
+  const bLost = aWon;
 
   if (variant === "compact") {
     const showProb = aFavored === null ? null : aFavored ? probA : probB;
@@ -56,23 +100,54 @@ export default function FightRow({
               {String(index).padStart(2, "0")}
             </span>
           )}
-          <div className="flex items-center gap-3">
-            <span
-              className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
-            >
-              {fighterAName.toUpperCase()}
-            </span>
-            <span className="font-mono text-label-sm text-ufc-red">VS</span>
-            <span
-              className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
-            >
-              {fighterBName.toUpperCase()}
-            </span>
-          </div>
+          {hasResult ? (
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-2">
+                  {aWon && <WinChip size="sm" />}
+                  <span
+                    className={`font-display text-lg leading-none ${aLost ? "text-ufc-gray-2" : "text-white"}`}
+                  >
+                    {fighterAName.toUpperCase()}
+                  </span>
+                </span>
+                <span className="font-mono text-label-sm text-ufc-red">VS</span>
+                <span className="inline-flex items-center gap-2">
+                  {bWon && <WinChip size="sm" />}
+                  <span
+                    className={`font-display text-lg leading-none ${bLost ? "text-ufc-gray-2" : "text-white"}`}
+                  >
+                    {fighterBName.toUpperCase()}
+                  </span>
+                </span>
+              </div>
+              {resultLabel && (
+                <div className="font-mono text-label-sm text-ufc-gray-1 mt-1">
+                  {resultLabel}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span
+                className={`font-display text-lg leading-none ${aFavored ? "text-white" : "text-ufc-gray-1"}`}
+              >
+                {fighterAName.toUpperCase()}
+              </span>
+              <span className="font-mono text-label-sm text-ufc-red">VS</span>
+              <span
+                className={`font-display text-lg leading-none ${aFavored === false ? "text-white" : "text-ufc-gray-1"}`}
+              >
+                {fighterBName.toUpperCase()}
+              </span>
+            </div>
+          )}
           <span className="hidden sm:inline font-mono text-label-sm text-ufc-gray-2">
             {weightClass.toUpperCase()}
           </span>
-          {showProb !== null ? (
+          {hasResult && aiCorrect !== null ? (
+            <AiResult correct={aiCorrect} />
+          ) : showProb !== null ? (
             <span className="font-display text-display-sm text-ufc-green leading-none">
               {showProb}%
             </span>
@@ -96,10 +171,19 @@ export default function FightRow({
                   ? `${contextLabel.toUpperCase()}  ·  ${weightClass.toUpperCase()}`
                   : weightClass.toUpperCase()}
               </div>
-              <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
+              <div
+                className={`font-display text-display-md leading-[0.95] mt-1.5 ${aLost ? "text-ufc-gray-2" : "text-white"}`}
+              >
+                {aWon && (
+                  <span className="mr-2">
+                    <WinChip size="md" />
+                  </span>
+                )}
                 {fighterAName.toUpperCase()}
               </div>
-              <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
+              <div
+                className={`font-mono text-label-sm mt-0.5 ${aLost ? "text-ufc-gray-2" : "text-ufc-gray-1"}`}
+              >
                 {fighterARecord}
               </div>
               {probA !== null ? (
@@ -119,7 +203,7 @@ export default function FightRow({
               <FighterPhoto
                 src={fighterAPhoto}
                 alt={fighterAName}
-                inColor={aFavored === true}
+                inColor={hasResult ? aWon : aFavored === true}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -132,7 +216,7 @@ export default function FightRow({
               <FighterPhoto
                 src={fighterBPhoto}
                 alt={fighterBName}
-                inColor={aFavored === false}
+                inColor={hasResult ? bWon : aFavored === false}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -140,10 +224,19 @@ export default function FightRow({
               <div className="font-mono text-label-sm text-ufc-gray-2">
                 &nbsp;
               </div>
-              <div className="font-display text-display-md text-white leading-[0.95] mt-1.5">
+              <div
+                className={`font-display text-display-md leading-[0.95] mt-1.5 ${bLost ? "text-ufc-gray-2" : "text-white"}`}
+              >
                 {fighterBName.toUpperCase()}
+                {bWon && (
+                  <span className="ml-2">
+                    <WinChip size="md" />
+                  </span>
+                )}
               </div>
-              <div className="font-mono text-label-sm text-ufc-gray-1 mt-0.5">
+              <div
+                className={`font-mono text-label-sm mt-0.5 ${bLost ? "text-ufc-gray-2" : "text-ufc-gray-1"}`}
+              >
                 {fighterBRecord}
               </div>
               {probB !== null ? (
@@ -161,6 +254,20 @@ export default function FightRow({
             </div>
           </div>
         </div>
+        {hasResult && (
+          <div className="border-t-2 border-ufc-border-soft px-5 py-3 flex flex-wrap justify-between items-center gap-x-4 gap-y-1 bg-[#0f0f0f]">
+            <div className="font-mono text-label-sm min-w-0">
+              <span className="text-ufc-gold">RESULT</span>
+              {resultLabel && (
+                <>
+                  <span className="text-ufc-gray-2"> · </span>
+                  <span className="text-white">{resultLabel}</span>
+                </>
+              )}
+            </div>
+            {aiCorrect !== null && <AiResult correct={aiCorrect} />}
+          </div>
+        )}
         {recommendedBetPick && (
           <div className="border-t-2 border-ufc-border-soft px-5 py-3 flex justify-between items-center bg-[#0f0f0f]">
             <div>
