@@ -32,7 +32,7 @@ export default function SocialFeed({ posts }: Props) {
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {posts.map((post) => {
         const handle =
-          post.platform === "x" ? `@${post.author}` : `r/${post.author}`;
+          post.platform === "x" ? `@${post.author}` : `u/${post.author}`;
         const platformLabel = post.platform === "x" ? "X" : "REDDIT";
         return (
           <a
