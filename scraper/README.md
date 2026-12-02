@@ -3,8 +3,10 @@
 Python scripts that fill `database/ufc.db` (schema in `database/schema.sql`)
 for the dashboard. The app's refresh button (`POST /api/refresh`, see
 `src/app/api/refresh/route.ts`) runs them in this order with
-`scraper/venv/bin/python3`, from inside `scraper/`, and only looks at each
-script's exit code (0 = success, anything else = that step shows as failed):
+`scraper/venv/bin/python3` (or `SCRAPER_PYTHON`), from inside `scraper/`.
+A non-zero exit code shows the step as failed; on exit 0 the step shows the
+status from the script's final `UFC_RUN_RESULT` line (see "Run recording"
+below):
 
 | Step | Script | Reads | Writes |
 |------|--------|-------|--------|
@@ -65,6 +67,51 @@ Exit codes: a script exits 1 only on total failure (the first page could not be
 fetched, or every item it tried failed). One bad event, fight, fighter, post or
 critic page is logged and skipped; the rest of the run continues.
 
+### Run recording and the `UFC_RUN_RESULT` line
+
+At the end of every run (`RunStats.finish` in `common.py`) a script records
+one row in the `scraper_runs` table (migration
+`database/migrations/0002_scraper_runs.sql`) with the scraper name, origin,
+status, start and finish times, the summary counters and a short message.
+The status is:
+
+* `failed`: a fatal error, or every item tried failed (exit code 1);
+* `partial`: some items failed;
+* `skipped`: the run deliberately did nothing, for example `analyze.py`
+  without `ANTHROPIC_API_KEY` or with no fights to analyse (exit code 0);
+* `success`: everything else.
+
+Recording is best-effort: it uses its own short-lived connection, and a
+missing table or a locked or read-only database only logs a warning. It never
+changes the exit code. `GET /api/status` and the navbar's LAST SYNC indicator
+read these rows. If Python cannot be started at all, or a script crashes or
+is killed before it records, the refresh route records a `failed` row for it
+instead.
+
+The last line a script prints on stdout is one machine-readable line:
+
+```
+UFC_RUN_RESULT {"scraper": "analyze", "status": "skipped", "exit_code": 0, "skip_reason": "ANTHROPIC_API_KEY not set", "message": "ANTHROPIC_API_KEY not set", "recorded": true}
+```
+
+`skip_reason` is set only when the status is `skipped`; `recorded` says
+whether the `scraper_runs` row was written. The refresh route reads the last
+such line (`parseRunResult` in `src/lib/freshness.ts`) to show each step as
+success, partial or skipped (for example `SKIPPED · NO API KEY`) and leaves
+the line out of the error text it displays. Keep the prefix and field names
+in step with that parser.
+
+Two environment variables control recording:
+
+* `UFC_RECORD_RUNS`: `0`, `false`, `no` or `off` turns recording off (the
+  `UFC_RUN_RESULT` line is still printed, with `"recorded": false`).
+  `tests/conftest.py` sets it to `0`, so pytest runs never write to
+  `scraper_runs` unless a test opts in with a temporary database. The refresh route honours it for
+  the `failed` rows it writes itself.
+* `UFC_RUN_ORIGIN`: the `origin` stored with the row: `script` (the default,
+  for runs started by hand), `refresh` (set by the refresh route) or `demo`
+  (rows written by `seed_demo.py`). Any other value is stored as `script`.
+
 ### Environment variables
 
 | Variable | Default | Used by |
@@ -83,6 +130,8 @@ critic page is logged and skipped; the rest of the run continues.
 | `UFC_AI_MODEL` | `claude-opus-5-5` | `analyze.py` (for example `claude-sonnet-5-5` or `claude-haiku-5-5`) |
 | `UFC_AI_EFFORT` | `medium` | `analyze.py` (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `UFC_AI_CONCURRENCY` | `3` | `analyze.py` parallel requests |
+| `UFC_RECORD_RUNS` | `1` | all scripts: `0`/`false`/`no`/`off` stops recording runs in `scraper_runs` (see "Run recording") |
+| `UFC_RUN_ORIGIN` | `script` | all scripts: origin stored with each run (`script`, `refresh` or `demo`) |
 
 ## How the pieces fit
 
