@@ -10,7 +10,9 @@
  * America/Los_Angeles timezone. A page fails on a navigation status >= 400,
  * console errors, uncaught page errors, same-origin responses >= 400 or
  * horizontal overflow. Full-page screenshots go to screenshotDir, which must
- * be outside the repository. Exits 1 if anything failed.
+ * be outside the repository. Then runs the behaviour checks in
+ * BEHAVIOUR_CHECKS (with /api/refresh mocked, so no scraper runs). Exits 1 if
+ * anything failed.
  *
  * Uses the globally installed `playwright` package (not @playwright/test).
  */
@@ -115,6 +117,58 @@ async function checkPage(browser, page, width) {
   return problems;
 }
 
+/**
+ * Home page: the "back to idle" timer armed when a refresh fails must not
+ * fire into a later run. A 409 arms a 5 s reset; a second run started 3 s
+ * later must still show as running at 5.5 s.
+ */
+async function checkRefreshResetTimer(browser) {
+  const context = await browser.newContext({ timezoneId: TIMEZONE, locale: "en-US" });
+  const tab = await context.newPage();
+  const problems = [];
+  let calls = 0;
+  let releaseSecond;
+  const secondDone = new Promise((resolve) => (releaseSecond = resolve));
+  try {
+    await tab.route("**/api/refresh", async (route) => {
+      calls += 1;
+      if (calls === 1) {
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Refresh already running" }),
+        });
+      }
+      await secondDone;
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body:
+          'data: {"type":"plan","steps":[{"key":"events","name":"Scraping events"}]}\n\n' +
+          'data: {"type":"done","status":"complete","skipped":[],"results":[]}\n\n',
+      });
+    });
+    await tab.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    const button = tab.getByRole("button", { name: /REFRESH/ });
+    await button.click();
+    await tab.getByText("A refresh is already running").waitFor({ timeout: 5000 });
+    await tab.waitForTimeout(3000);
+    await button.click();
+    await tab.waitForTimeout(2500); // the first run's reset would fire now
+    if (!(await button.isDisabled())) problems.push("a stale reset timer ended the running refresh");
+    const text = (await button.textContent()) || "";
+    if (!text.includes("REFRESHING")) problems.push(`button reads "${text.trim()}" during a run`);
+  } catch (err) {
+    problems.push(`exception: ${String(err && err.message ? err.message : err).split("\n")[0]}`);
+  } finally {
+    releaseSecond();
+    await context.close();
+  }
+  return problems;
+}
+
+const BEHAVIOUR_CHECKS = [{ name: "home refresh reset timer", run: checkRefreshResetTimer }];
+
 async function main() {
   if (insideRepo(SHOT_DIR)) {
     console.error(`screenshot dir must be outside the repository: ${SHOT_DIR}`);
@@ -139,6 +193,17 @@ async function main() {
           console.log(`FAIL ${label}`);
           for (const p of [...new Set(problems)]) console.log(`     - ${p}`);
         }
+      }
+    }
+    for (const check of BEHAVIOUR_CHECKS) {
+      checks += 1;
+      const problems = await check.run(browser);
+      if (problems.length === 0) {
+        console.log(`PASS ${check.name}`);
+      } else {
+        failures += 1;
+        console.log(`FAIL ${check.name}`);
+        for (const p of [...new Set(problems)]) console.log(`     - ${p}`);
       }
     }
   } finally {

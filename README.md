@@ -100,8 +100,9 @@ node e2e/smoke.cjs http://localhost:3000 /tmp/ufc-smoke
 - `e2e/smoke.cjs` needs a running app (it does not start one) and the
   globally installed `playwright` package. It opens every main page at 375,
   768 and 1280 px and fails on HTTP errors, console errors or horizontal
-  overflow. Screenshots go to the directory given, which must be outside the
-  repository.
+  overflow. It then runs a few home page behaviour checks with `/api/refresh`
+  mocked in the browser, so no scraper runs. Screenshots go to the directory
+  given, which must be outside the repository.
 - Also useful: `npx tsc --noEmit` (or `npm run typecheck`), `npm run lint`
   and `npm run build`.
 

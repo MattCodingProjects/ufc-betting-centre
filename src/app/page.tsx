@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
@@ -151,9 +151,26 @@ export default function EventsPage() {
     }
   }
 
-  function resetProgressLater(ms: number) {
-    setTimeout(() => setProgress(IDLE_PROGRESS), ms);
+  // The pending "back to idle" timer after a run ends. Only one may be armed,
+  // and a new run cancels it, so a stale reset never wipes a live run.
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelProgressReset() {
+    if (resetTimer.current !== null) {
+      clearTimeout(resetTimer.current);
+      resetTimer.current = null;
+    }
   }
+
+  function resetProgressLater(ms: number) {
+    cancelProgressReset();
+    resetTimer.current = setTimeout(() => {
+      resetTimer.current = null;
+      setProgress(IDLE_PROGRESS);
+    }, ms);
+  }
+
+  useEffect(() => cancelProgressReset, []);
 
   function failRefresh(message: string) {
     setProgress((prev) => ({
@@ -167,6 +184,7 @@ export default function EventsPage() {
   }
 
   async function handleRefresh() {
+    cancelProgressReset();
     setProgress({ ...IDLE_PROGRESS, status: "running" });
 
     try {
