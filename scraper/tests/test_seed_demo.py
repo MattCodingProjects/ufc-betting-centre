@@ -35,9 +35,18 @@ EVENTS = {
 }
 CORE_COUNTS = {"events": 5, "fighters": 88, "fights": 50, "predictions": 326,
                "recommended_bets": 112, "social_posts": 93}
-# Columns that hold "now"-relative timestamps; excluded when comparing two seeds.
-TIME_COLUMNS = {"created_at", "updated_at", "posted_at", "captured_at", "started_at",
-                "finished_at", "applied_at", "last_checked_at"}
+# Columns that hold wall-clock values; excluded when comparing two seeds.
+# Timestamps: SQLite datetime('now') defaults (created_at, updated_at,
+# fetched_at, captured_at, finished_at, applied_at) and the ones the seed
+# writes relative to now (predictions.created_at, social_posts.posted_at,
+# odds_snapshots.captured_at, scraper_runs.started_at/finished_at). Dates the
+# seed computes from today (events.date, fighters.dob) change at midnight UTC.
+TIME_COLUMNS = {"created_at", "updated_at", "fetched_at", "posted_at", "captured_at",
+                "started_at", "finished_at", "applied_at", "last_checked_at",
+                "date", "dob"}
+# Every table the determinism tests dump.
+DUMPED_TABLES = ["events", "fighters", "fights", "predictions", "recommended_bets",
+                 "social_posts", "odds_snapshots", "scraper_runs"]
 
 
 def run_seed(db_path, *args):
@@ -139,6 +148,38 @@ def test_extras_do_not_change_core_data(tmp_path, monkeypatch):
             db.close()
 
     assert core(tmp_path / "with.db", load_extras()) == core(tmp_path / "without.db", [])
+
+
+def test_time_columns_cover_every_now_default(seeded):
+    defaults = {
+        (t, r["name"]) for t in DUMPED_TABLES
+        for r in seeded.execute(f"PRAGMA table_info({t})")
+        if "now" in (r["dflt_value"] or "").lower()
+    }
+    assert defaults and {c for _, c in defaults} <= TIME_COLUMNS, sorted(defaults)
+
+
+def test_dump_does_not_depend_on_the_clock(tmp_path, monkeypatch):
+    real = datetime
+
+    def seeded_at(path, shift):
+        class ShiftedDatetime(real):
+            @classmethod
+            def now(cls, tz=None):
+                return real.now(tz) + shift
+
+        monkeypatch.setattr(seed_demo, "datetime", ShiftedDatetime)
+        monkeypatch.setattr(seed_demo, "DB_PATH", str(path))
+        db = seed_demo.connect()
+        try:
+            seed_demo.seed(db)
+            return dump(db, DUMPED_TABLES)
+        finally:
+            db.close()
+
+    # A day, an hour and a second apart: every date and timestamp differs.
+    later = timedelta(days=1, hours=1, seconds=1)
+    assert seeded_at(tmp_path / "a.db", timedelta(0)) == seeded_at(tmp_path / "b.db", later)
 
 
 def test_extras_have_unique_seed_offsets():
@@ -326,7 +367,7 @@ def test_reset_twice_is_identical(tmp_path):
     run_seed(db_path)
     out1 = run_seed(db_path, "--reset")
     conn = sqlite3.connect(db_path)
-    tables = list(CORE_COUNTS) + ["odds_snapshots", "scraper_runs"]
+    tables = DUMPED_TABLES
     dump1 = dump(conn, tables)
     conn.close()
     out2 = run_seed(db_path, "--reset")
