@@ -518,9 +518,16 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                     </div>
                   )}
 
-                  {/* Consensus bar */}
+                  {/* Consensus bar: the counts and bar are visual; the sentence names the fighters. */}
                   <div className="px-4 py-2.5 border-b border-ufc-border-soft">
-                    <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 font-mono text-label-sm tracking-[2px]">
+                    <p className="sr-only">
+                      Critic consensus: {consensus.aCount} for {fight.fighter_a_name},{" "}
+                      {consensus.bCount} for {fight.fighter_b_name}.
+                    </p>
+                    <div
+                      aria-hidden="true"
+                      className="grid grid-cols-[auto_1fr_auto] items-center gap-2 font-mono text-label-sm tracking-[2px]"
+                    >
                       <span
                         className={
                           consensus.winner === "A"
