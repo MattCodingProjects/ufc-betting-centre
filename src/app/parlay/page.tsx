@@ -35,6 +35,9 @@ const RESULTS_POLL_MS = 20_000;
 // Matches the cap enforced by /api/parlay/results.
 const MAX_RESULT_IDS = 100;
 const DEFAULT_STAKE = "10";
+// Visible select labels in the mono label style. The text is written in
+// sentence case and shown in capitals, so the accessible name reads as words.
+const SELECT_LABEL = "block font-mono text-label-sm text-ufc-gray-2 uppercase mb-1";
 
 /** Ledger market of a slip leg, from its options category. */
 function legMarket(leg: SlipLeg): OddsMarket {
@@ -524,44 +527,54 @@ export default function ParlayPage() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1.5fr_auto] gap-2.5">
-              <select
-                aria-label="Fight"
-                value={selectedFightId ?? ""}
-                onChange={(e) => {
-                  setSelectedFightId(e.target.value ? Number(e.target.value) : null);
-                  setSelectedMarketId(null);
-                  setAddError(null);
-                }}
-                className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
-              >
-                <option value="">SELECT FIGHT...</option>
-                {options.map((o) => (
-                  <option key={o.fightId} value={o.fightId}>
-                    {o.eventName.toUpperCase()} · {o.fighterAName.toUpperCase()} VS {o.fighterBName.toUpperCase()}
+            <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1.5fr_auto] sm:items-end gap-2.5">
+              <div className="min-w-0 flex flex-col">
+                <label htmlFor={`${formId}-fight`} className={SELECT_LABEL}>
+                  Fight
+                </label>
+                <select
+                  id={`${formId}-fight`}
+                  value={selectedFightId ?? ""}
+                  onChange={(e) => {
+                    setSelectedFightId(e.target.value ? Number(e.target.value) : null);
+                    setSelectedMarketId(null);
+                    setAddError(null);
+                  }}
+                  className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
+                >
+                  <option value="">SELECT FIGHT...</option>
+                  {options.map((o) => (
+                    <option key={o.fightId} value={o.fightId}>
+                      {o.eventName.toUpperCase()} · {o.fighterAName.toUpperCase()} VS {o.fighterBName.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-0 flex flex-col">
+                <label htmlFor={`${formId}-market`} className={SELECT_LABEL}>
+                  Market
+                </label>
+                <select
+                  id={`${formId}-market`}
+                  value={selectedMarketId ?? ""}
+                  onChange={(e) => {
+                    setSelectedMarketId(e.target.value || null);
+                    setAddError(null);
+                  }}
+                  disabled={!selectedFight}
+                  className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
+                >
+                  <option value="">
+                    {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
                   </option>
-                ))}
-              </select>
-              <select
-                aria-label="Market"
-                value={selectedMarketId ?? ""}
-                onChange={(e) => {
-                  setSelectedMarketId(e.target.value || null);
-                  setAddError(null);
-                }}
-                disabled={!selectedFight}
-                className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
-              >
-                <option value="">
-                  {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
-                </option>
-                {selectedFight?.markets.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    [{m.category}] {m.label.toUpperCase()} · {Math.round(m.confidence * 100)}%
-                    {m.price ? ` · ${fmt(m.price.decimal)}` : ""}
-                  </option>
-                ))}
-              </select>
+                  {selectedFight?.markets.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      [{m.category}] {m.label.toUpperCase()} · {Math.round(m.confidence * 100)}%
+                      {m.price ? ` · ${fmt(m.price.decimal)}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
                 type="button"
                 onClick={addLeg}
