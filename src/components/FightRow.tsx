@@ -152,7 +152,10 @@ export default function FightRow({
               {showProb}%
             </span>
           ) : (
-            <span className="font-mono text-label-sm text-ufc-gray-2">—</span>
+            <span className="font-mono text-label-sm text-ufc-gray-2">
+              <span aria-hidden="true">-</span>
+              <span className="sr-only">no AI pick</span>
+            </span>
           )}
           <span className="text-ufc-red font-display text-lg">→</span>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
 import PredictionAccuracy from "@/components/PredictionAccuracy";
@@ -428,6 +429,17 @@ export default function EventsPage() {
             <EventRow key={event.id} index={i + 2} {...event} />
           ))}
         </>
+      )}
+
+      {!loading && (
+        <div className="mt-6 pt-4 border-t border-ufc-border flex justify-end">
+          <Link
+            href="/events"
+            className="font-mono text-label-md text-ufc-red hover:text-white transition-colors duration-fast ease-mech"
+          >
+            PAST EVENTS →
+          </Link>
+        </div>
       )}
     </div>
   );
