@@ -60,6 +60,22 @@ export default function CalibrationChart({ buckets }: { buckets: CalibrationBuck
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [active, setActive] = useState<number | null>(null);
+  // Escape hides the tooltip (WCAG 1.4.13) but keeps the point's focus ring.
+  const [tipDismissed, setTipDismissed] = useState(false);
+
+  function show(i: number) {
+    setActive(i);
+    setTipDismissed(false);
+  }
+
+  useEffect(() => {
+    if (active === null) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setTipDismissed(true);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [active]);
   const titleId = useId();
   const descId = useId();
 
@@ -279,8 +295,8 @@ export default function CalibrationChart({ buckets }: { buckets: CalibrationBuck
               role="img"
               aria-label={p.label}
               className="cursor-default outline-none"
-              onPointerEnter={() => setActive(i)}
-              onFocus={() => setActive(i)}
+              onPointerEnter={() => show(i)}
+              onFocus={() => show(i)}
               onBlur={() => setActive((cur) => (cur === i ? null : cur))}
             >
               {/* hit area, larger than the mark */}
@@ -308,7 +324,7 @@ export default function CalibrationChart({ buckets }: { buckets: CalibrationBuck
         })}
       </svg>
 
-      {activePoint && (
+      {activePoint && !tipDismissed && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute border-2 border-white bg-ufc-darker px-3 py-2 font-mono"
