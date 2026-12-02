@@ -415,7 +415,7 @@ export default function ParlayPage() {
                 value={stakeText}
                 onChange={(e) => setStakeText(e.target.value)}
                 aria-invalid={stakeText.trim() !== "" && stakeAmount === null ? true : undefined}
-                className="w-full min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
+                className="w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
               />
             </dd>
           </div>
@@ -533,7 +533,7 @@ export default function ParlayPage() {
                   setSelectedMarketId(null);
                   setAddError(null);
                 }}
-                className="min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
+                className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
               >
                 <option value="">SELECT FIGHT...</option>
                 {options.map((o) => (
@@ -550,7 +550,7 @@ export default function ParlayPage() {
                   setAddError(null);
                 }}
                 disabled={!selectedFight}
-                className="min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
+                className="min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
               >
                 <option value="">
                   {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
@@ -817,7 +817,7 @@ function LegPriceInput({
         aria-invalid={invalid ? true : undefined}
         aria-describedby={invalid ? `${id}-err` : undefined}
         data-testid="leg-price"
-        className="w-[7.5rem] bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-2 py-1.5 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
+        className="w-[7.5rem] bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-2 py-1.5 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
       />
       {invalid && (
         <span id={`${id}-err`} className="font-mono text-label-sm text-ufc-red mt-0.5">

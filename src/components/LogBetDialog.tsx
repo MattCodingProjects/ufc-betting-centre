@@ -42,7 +42,7 @@ function parseStake(text: string): number | null {
 }
 
 const INPUT =
-  "w-full min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red";
+  "w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red";
 const BTN_PRIMARY =
   "border border-ufc-gold bg-ufc-gold text-ufc-black font-mono text-label-sm px-4 py-2 transition-colors duration-fast ease-mech hover:bg-white hover:border-white disabled:opacity-50";
 const BTN_SECONDARY =

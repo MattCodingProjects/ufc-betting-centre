@@ -16,7 +16,7 @@ const KELLY_OPTIONS = [0.125, 0.25, 0.5, 1];
 type Field = "bankroll" | "maxStakePct";
 
 const INPUT =
-  "w-full min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red";
+  "w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red";
 const LABEL = "block font-mono text-label-sm text-ufc-gray-2 mb-1";
 
 /** Inline editor for bankroll, Kelly fraction, stake cap and odds format. */

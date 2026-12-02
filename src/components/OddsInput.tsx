@@ -77,7 +77,7 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
           onBlur={() => setTouched(true)}
           aria-invalid={error ? true : undefined}
           aria-describedby={`${id}-msg`}
-          className="min-w-0 w-full flex-1 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
+          className="min-w-0 w-full flex-1 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body-sm px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold aria-[invalid=true]:border-ufc-red"
         />
         <button
           type="submit"
