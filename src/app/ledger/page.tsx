@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import BankrollChart from "@/components/BankrollChart";
 import PageTitle from "@/components/PageTitle";
 import SectionRule from "@/components/SectionRule";
@@ -147,8 +147,6 @@ function CurveTable({ start, data }: { start: number; data: BetsResponse["curve"
   );
 }
 
-type Action = (body: object) => Promise<void>;
-
 function LegRow({
   leg,
   fmt,
@@ -211,27 +209,62 @@ function LegRow({
   );
 }
 
-function BetCard({ bet, format, onAction }: { bet: BetView; format: OddsFormat; onAction: (id: number, req: RequestInit) => Promise<string | null> }) {
+/** Which control of a bet card takes focus after its buttons swap. */
+type CardFocus = "keep" | "delete" | "reopen" | "settle";
+
+function BetCard({
+  bet,
+  format,
+  onAction,
+}: {
+  bet: BetView;
+  format: OddsFormat;
+  onAction: (id: number, req: RequestInit, done: string) => Promise<string | null>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const cardRef = useRef<HTMLLIElement>(null);
+  // Set before an action that replaces the focused button; applied once the
+  // card has re-rendered with the new buttons.
+  const pendingFocus = useRef<CardFocus | null>(null);
   const fmt = (d: number) => formatOdds(d, format);
   const title = bet.legs.map((l) => l.label).join(" + ");
 
-  const run = async (req: RequestInit) => {
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    const el = cardRef.current?.querySelector<HTMLElement>(`[data-focus="${target}"]`);
+    if (el) {
+      pendingFocus.current = null;
+      el.focus();
+    }
+  }, [bet.status, confirmDelete, busy]);
+
+  const run = async (req: RequestInit, done: string, focusAfter: CardFocus | null) => {
+    pendingFocus.current = focusAfter;
     setBusy(true);
     setError(null);
-    const err = await onAction(bet.id, req);
+    const err = await onAction(bet.id, req, done);
     setBusy(false);
-    if (err) setError(err.toUpperCase());
+    if (err) {
+      setError(err.toUpperCase());
+      pendingFocus.current = null;
+    }
   };
-  const patch: Action = (body) =>
-    run({ method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const patch = (body: object, done: string, focusAfter: CardFocus | null) =>
+    run({ method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, done, focusAfter);
 
   const potential = bet.stake * bet.legs.filter((l) => l.status !== "void").reduce((p, l) => p * l.odds, 1);
 
   return (
-    <li className="border border-ufc-border bg-ufc-dark p-4 min-w-0" data-testid="bet" data-status={bet.status} data-bet-id={bet.id}>
+    <li
+      ref={cardRef}
+      className="border border-ufc-border bg-ufc-dark p-4 min-w-0"
+      data-testid="bet"
+      data-status={bet.status}
+      data-bet-id={bet.id}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Chip status={bet.status} />
         <span className="font-mono text-label-sm text-ufc-gold">
@@ -254,7 +287,7 @@ function BetCard({ bet, format, onAction }: { bet: BetView; format: OddsFormat; 
               showChip={bet.kind === "parlay" || leg.status === "manual"}
               canGrade={bet.status === "open"}
               busy={busy}
-              onGrade={(status) => patch({ legs: [{ id: leg.id, status }] })}
+              onGrade={(status) => patch({ legs: [{ id: leg.id, status }] }, `Leg marked ${status}.`, null)}
             />
           ))}
         </ul>
@@ -296,12 +329,20 @@ function BetCard({ bet, format, onAction }: { bet: BetView; format: OddsFormat; 
             <button
               type="button"
               disabled={busy}
-              onClick={() => run({ method: "DELETE" })}
+              onClick={() => run({ method: "DELETE" }, "Bet deleted.", null)}
               className={`${BTN} border-ufc-red text-ufc-red hover:border-ufc-red`}
             >
               YES, DELETE<span className="sr-only"> bet {title}</span>
             </button>
-            <button type="button" onClick={() => setConfirmDelete(false)} className={BTN}>
+            <button
+              type="button"
+              onClick={() => {
+                pendingFocus.current = "delete";
+                setConfirmDelete(false);
+              }}
+              data-focus="keep"
+              className={BTN}
+            >
               KEEP
             </button>
           </>
@@ -310,19 +351,41 @@ function BetCard({ bet, format, onAction }: { bet: BetView; format: OddsFormat; 
             {bet.status === "open" ? (
               <>
                 <span className="font-mono text-label-sm text-ufc-gray-2">SETTLE:</span>
-                {(["won", "lost", "void"] as const).map((s) => (
-                  <button key={s} type="button" disabled={busy} onClick={() => patch({ status: s })} className={BTN}>
+                {(["won", "lost", "void"] as const).map((s, i) => (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => patch({ status: s }, `Bet settled as ${s}.`, "reopen")}
+                    data-focus={i === 0 ? "settle" : undefined}
+                    className={BTN}
+                  >
                     {s.toUpperCase()}
                     <span className="sr-only"> bet {title}</span>
                   </button>
                 ))}
               </>
             ) : (
-              <button type="button" disabled={busy} onClick={() => patch({ status: "open" })} className={BTN}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => patch({ status: "open" }, "Bet reopened.", "settle")}
+                data-focus="reopen"
+                className={BTN}
+              >
                 REOPEN<span className="sr-only"> bet {title}</span>
               </button>
             )}
-            <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className={`${BTN} ml-auto`}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                pendingFocus.current = "keep";
+                setConfirmDelete(true);
+              }}
+              data-focus="delete"
+              className={`${BTN} ml-auto`}
+            >
               DELETE<span className="sr-only"> bet {title}</span>
             </button>
           </>
@@ -343,6 +406,11 @@ export default function LedgerPage() {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState<BetStatus | "all">("all");
+  const [announcement, setAnnouncement] = useState("");
+  const listRef = useRef<HTMLElement>(null);
+  // Set by a successful action; once the reload renders, focus that fell to
+  // the page (the bet was deleted or left the filter) moves to the list.
+  const refocusList = useRef(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -365,14 +433,23 @@ export default function LedgerPage() {
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
+  useEffect(() => {
+    if (!refocusList.current) return;
+    refocusList.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) listRef.current?.focus();
+  }, [data]);
+
   const onAction = useCallback(
-    async (id: number, req: RequestInit): Promise<string | null> => {
+    async (id: number, req: RequestInit, done: string): Promise<string | null> => {
       try {
         const res = await fetch(`/api/bets/${id}`, req);
         if (!res.ok) {
           const json = (await res.json().catch(() => null)) as { error?: string } | null;
           return json?.error ?? `Request failed (${res.status})`;
         }
+        refocusList.current = true;
+        setAnnouncement(done);
         reload();
         return null;
       } catch {
@@ -389,6 +466,9 @@ export default function LedgerPage() {
   return (
     <div>
       <PageTitle title="Bet ledger" />
+      <div role="status" aria-atomic="true" className="sr-only" data-testid="ledger-status">
+        {announcement}
+      </div>
       <nav aria-label="Breadcrumb" className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link href="/" className="hover:text-white">
           HOME
@@ -462,11 +542,24 @@ export default function LedgerPage() {
             ))}
           </div>
           {bets.length === 0 ? (
-            <p className="border border-ufc-border bg-ufc-dark p-6 text-center font-mono text-label-md text-ufc-gray-2">
+            <p
+              ref={(el) => {
+                listRef.current = el;
+              }}
+              tabIndex={-1}
+              className="border border-ufc-border bg-ufc-dark p-6 text-center font-mono text-label-md text-ufc-gray-2"
+            >
               NO {filter.toUpperCase()} BETS.
             </p>
           ) : (
-            <ul className="space-y-3" aria-label="Bets">
+            <ul
+              ref={(el) => {
+                listRef.current = el;
+              }}
+              tabIndex={-1}
+              className="space-y-3"
+              aria-label="Bets"
+            >
               {bets.map((b) => (
                 <BetCard key={b.id} bet={b} format={settings.oddsFormat} onAction={onAction} />
               ))}
