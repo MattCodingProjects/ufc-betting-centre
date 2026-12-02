@@ -18,6 +18,8 @@ interface Props {
   probabilityB: number | null;
   contextLabelA?: string;
   contextLabelB?: string;
+  /** False hides the AI win probability block (e.g. on the compare page). */
+  showProbability?: boolean;
 }
 
 export default function FighterHead2Head({
@@ -27,9 +29,10 @@ export default function FighterHead2Head({
   probabilityB,
   contextLabelA = "FIGHTER A",
   contextLabelB = "FIGHTER B",
+  showProbability = true,
 }: Props) {
-  const probA = probabilityA ? Math.round(probabilityA * 100) : null;
-  const probB = probabilityB ? Math.round(probabilityB * 100) : null;
+  const probA = showProbability && probabilityA != null ? Math.round(probabilityA * 100) : null;
+  const probB = showProbability && probabilityB != null ? Math.round(probabilityB * 100) : null;
   const aFavored = probA !== null && probB !== null ? probA >= probB : null;
 
   function record(f: FighterSummary) {
@@ -61,7 +64,7 @@ export default function FighterHead2Head({
               {record(fighterA)}
               {fighterA.nickname && ` · ${fighterA.nickname.toUpperCase()}`}
             </div>
-            {probA !== null ? (
+            {!showProbability ? null : probA !== null ? (
               <>
                 <div
                   className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
@@ -96,7 +99,7 @@ export default function FighterHead2Head({
               {record(fighterB)}
               {fighterB.nickname && ` · ${fighterB.nickname.toUpperCase()}`}
             </div>
-            {probB !== null ? (
+            {!showProbability ? null : probB !== null ? (
               <>
                 <div
                   className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}

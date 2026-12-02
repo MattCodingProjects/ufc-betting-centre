@@ -1,3 +1,5 @@
+import { ageFromDob, parseLengthInches, winPct } from "@/lib/fighters";
+
 interface FighterStats {
   name: string;
   height: string | null;
@@ -10,6 +12,12 @@ interface FighterStats {
   takedown_accuracy: number | null;
   takedown_defense: number | null;
   submission_avg: number | null;
+  /** Optional: adds AGE when either fighter has one. */
+  dob?: string | null;
+  /** Optional: add RECORD and WIN % when either fighter has them. */
+  record_wins?: number | null;
+  record_losses?: number | null;
+  record_draws?: number | null;
 }
 
 interface Props {
@@ -19,128 +27,187 @@ interface Props {
 
 type Direction = "higher" | "lower" | "none";
 
-function parseNumeric(value: string | number | null): number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "number") return value;
-  // Handle strings like "6'2"" or "75"" — extract first number
-  const match = String(value).match(/-?\d+(\.\d+)?/);
-  return match ? Number(match[0]) : null;
+interface Row {
+  label: string;
+  displayA: string;
+  displayB: string;
+  numA: number | null;
+  numB: number | null;
+  direction: Direction;
 }
 
-function StatRow({
-  label,
-  valA,
-  valB,
-  suffix,
-  direction = "higher",
-}: {
-  label: string;
-  valA: string | number | null;
-  valB: string | number | null;
-  suffix?: string;
-  direction?: Direction;
-}) {
-  const numA = parseNumeric(valA);
-  const numB = parseNumeric(valB);
-  const displayA = valA !== null ? `${valA}${suffix ?? ""}` : "—";
-  const displayB = valB !== null ? `${valB}${suffix ?? ""}` : "—";
+const MISSING = "-";
 
-  let aWinner = false;
-  let bWinner = false;
-  if (direction !== "none" && numA !== null && numB !== null && numA !== numB) {
-    if (direction === "higher") {
-      aWinner = numA > numB;
-      bWinner = numB > numA;
-    } else {
-      aWinner = numA < numB;
-      bWinner = numB < numA;
-    }
+function numeric(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function show(value: string | number | null | undefined, suffix = ""): string {
+  if (value === null || value === undefined || value === "") return MISSING;
+  return `${value}${suffix}`;
+}
+
+/** Reach as inches ("70.5\""), or the stored text when it does not parse. */
+function showReach(value: string | null): string {
+  const inches = parseLengthInches(value);
+  return inches === null ? show(value) : `${inches}"`;
+}
+
+function recordOf(f: FighterStats): { text: string; pct: number | null } | null {
+  if (typeof f.record_wins !== "number" || typeof f.record_losses !== "number") return null;
+  const draws = typeof f.record_draws === "number" ? f.record_draws : 0;
+  return {
+    text: `${f.record_wins}-${f.record_losses}-${draws}`,
+    pct: winPct(f.record_wins, f.record_losses, draws),
+  };
+}
+
+function winnerOf(row: Row): "a" | "b" | null {
+  const { numA, numB, direction } = row;
+  if (direction === "none" || numA === null || numB === null || numA === numB) return null;
+  const aBetter = direction === "higher" ? numA > numB : numA < numB;
+  return aBetter ? "a" : "b";
+}
+
+function buildRows(a: FighterStats, b: FighterStats): Row[] {
+  const stat = (
+    label: string,
+    valA: number | null,
+    valB: number | null,
+    direction: Direction,
+    suffix = ""
+  ): Row => ({
+    label,
+    displayA: show(valA, suffix),
+    displayB: show(valB, suffix),
+    numA: numeric(valA),
+    numB: numeric(valB),
+    direction,
+  });
+
+  const rows: Row[] = [
+    {
+      label: "HEIGHT",
+      displayA: show(a.height),
+      displayB: show(b.height),
+      numA: parseLengthInches(a.height),
+      numB: parseLengthInches(b.height),
+      direction: "higher",
+    },
+    {
+      label: "REACH",
+      displayA: showReach(a.reach),
+      displayB: showReach(b.reach),
+      numA: parseLengthInches(a.reach),
+      numB: parseLengthInches(b.reach),
+      direction: "higher",
+    },
+    {
+      label: "STANCE",
+      displayA: show(a.stance),
+      displayB: show(b.stance),
+      numA: null,
+      numB: null,
+      direction: "none",
+    },
+  ];
+
+  const ageA = ageFromDob(a.dob);
+  const ageB = ageFromDob(b.dob);
+  if (ageA !== null || ageB !== null) rows.push(stat("AGE", ageA, ageB, "lower"));
+
+  const recA = recordOf(a);
+  const recB = recordOf(b);
+  if (recA || recB) {
+    rows.push({
+      label: "RECORD",
+      displayA: recA?.text ?? MISSING,
+      displayB: recB?.text ?? MISSING,
+      numA: null,
+      numB: null,
+      direction: "none",
+    });
+    rows.push(stat("WIN %", recA?.pct ?? null, recB?.pct ?? null, "higher", "%"));
   }
 
+  rows.push(
+    stat("SIG STR / MIN", a.sig_strikes_per_min, b.sig_strikes_per_min, "higher"),
+    stat("STRIKING ACC", a.striking_accuracy, b.striking_accuracy, "higher", "%"),
+    stat("STR ABSORBED", a.strikes_absorbed_per_min, b.strikes_absorbed_per_min, "lower"),
+    stat("TD AVG / 15", a.takedown_avg, b.takedown_avg, "higher"),
+    stat("TD ACCURACY", a.takedown_accuracy, b.takedown_accuracy, "higher", "%"),
+    stat("TD DEFENSE", a.takedown_defense, b.takedown_defense, "higher", "%"),
+    stat("SUB AVG / 15", a.submission_avg, b.submission_avg, "higher")
+  );
+  return rows;
+}
+
+/**
+ * Advantages per fighter over the rows both fighters can be compared on
+ * (a directed stat with a value on each side). Ties count for neither.
+ */
+export function tapeAdvantages(a: FighterStats, b: FighterStats) {
+  let compared = 0;
+  let aCount = 0;
+  let bCount = 0;
+  for (const row of buildRows(a, b)) {
+    if (row.direction === "none" || row.numA === null || row.numB === null) continue;
+    compared += 1;
+    const w = winnerOf(row);
+    if (w === "a") aCount += 1;
+    if (w === "b") bCount += 1;
+  }
+  return { a: aCount, b: bCount, compared };
+}
+
+function StatRow({ row }: { row: Row }) {
+  const winner = winnerOf(row);
   return (
     <div className="stat-row">
-      <span className={`stat-a ${aWinner ? "winner" : ""}`}>{displayA}</span>
-      <span className="stat-label">{label}</span>
-      <span className={`stat-b ${bWinner ? "winner" : ""}`}>{displayB}</span>
+      <span className={`stat-a ${winner === "a" ? "winner" : ""}`}>
+        {row.displayA}
+        {winner === "a" && <span className="sr-only"> (advantage)</span>}
+      </span>
+      <span className="stat-label">{row.label}</span>
+      <span className={`stat-b ${winner === "b" ? "winner" : ""}`}>
+        {row.displayB}
+        {winner === "b" && <span className="sr-only"> (advantage)</span>}
+      </span>
     </div>
   );
 }
 
 export default function TaleOfTheTape({ fighterA, fighterB }: Props) {
+  const rows = buildRows(fighterA, fighterB);
+  const adv = tapeAdvantages(fighterA, fighterB);
+  const leader = adv.a === adv.b ? null : adv.a > adv.b ? "a" : "b";
+
   return (
-    <div className="border border-ufc-border bg-ufc-dark px-6 py-4">
+    <div className="border border-ufc-border bg-ufc-dark px-4 sm:px-6 py-4">
       <div className="stat-row !border-b-2 !border-ufc-border pb-3 mb-2">
-        <span className="stat-a font-display text-display-sm">
+        <span className="stat-a font-display text-display-sm break-words min-w-0">
           {fighterA.name.toUpperCase()}
         </span>
         <span className="stat-label">STAT</span>
-        <span className="stat-b font-display text-display-sm">
+        <span className="stat-b font-display text-display-sm break-words min-w-0">
           {fighterB.name.toUpperCase()}
         </span>
       </div>
-      <StatRow
-        label="HEIGHT"
-        valA={fighterA.height}
-        valB={fighterB.height}
-        direction="higher"
-      />
-      <StatRow
-        label="REACH"
-        valA={fighterA.reach}
-        valB={fighterB.reach}
-        direction="higher"
-      />
-      <StatRow
-        label="STANCE"
-        valA={fighterA.stance}
-        valB={fighterB.stance}
-        direction="none"
-      />
-      <StatRow
-        label="SIG STR / MIN"
-        valA={fighterA.sig_strikes_per_min}
-        valB={fighterB.sig_strikes_per_min}
-        direction="higher"
-      />
-      <StatRow
-        label="STRIKING ACC"
-        valA={fighterA.striking_accuracy}
-        valB={fighterB.striking_accuracy}
-        suffix="%"
-        direction="higher"
-      />
-      <StatRow
-        label="STR ABSORBED"
-        valA={fighterA.strikes_absorbed_per_min}
-        valB={fighterB.strikes_absorbed_per_min}
-        direction="lower"
-      />
-      <StatRow
-        label="TD AVG / 15"
-        valA={fighterA.takedown_avg}
-        valB={fighterB.takedown_avg}
-        direction="higher"
-      />
-      <StatRow
-        label="TD ACCURACY"
-        valA={fighterA.takedown_accuracy}
-        valB={fighterB.takedown_accuracy}
-        suffix="%"
-        direction="higher"
-      />
-      <StatRow
-        label="TD DEFENSE"
-        valA={fighterA.takedown_defense}
-        valB={fighterB.takedown_defense}
-        suffix="%"
-        direction="higher"
-      />
-      <StatRow
-        label="SUB AVG / 15"
-        valA={fighterA.submission_avg}
-        valB={fighterB.submission_avg}
-        direction="higher"
-      />
+      {rows.map((row) => (
+        <StatRow key={row.label} row={row} />
+      ))}
+      {adv.compared > 0 && (
+        <div className="grid grid-cols-2 gap-3 pt-3 font-mono text-label-sm tabular-nums">
+          <div className={`text-right ${leader === "a" ? "text-ufc-teal font-bold" : "text-ufc-gray-1"}`}>
+            ADVANTAGES {adv.a}/{adv.compared}
+            <span className="sr-only"> for {fighterA.name}</span>
+          </div>
+          <div className={`text-left ${leader === "b" ? "text-ufc-teal font-bold" : "text-ufc-gray-1"}`}>
+            ADVANTAGES {adv.b}/{adv.compared}
+            <span className="sr-only"> for {fighterB.name}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
