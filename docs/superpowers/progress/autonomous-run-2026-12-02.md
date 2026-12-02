@@ -13,7 +13,7 @@ and updates it before ending.
 
 ## Stages
 
-1. [ ] Phase 5 of `docs/superpowers/plans/2026-05-07-ui-polish-pass.md` (Tasks 29 to 32 plus final wrap-up)
+1. [x] Phase 5 of `docs/superpowers/plans/2026-05-07-ui-polish-pass.md` (Tasks 29 to 32 plus final wrap-up)
 2. [ ] Independent review of the polish pass, fix confirmed findings
 3. [ ] Checkpoint: commit, push, tag, write `docs/CHECKPOINT-2026-12-02.md`
 4. [ ] Project review, feature expansion, scraper polish (iterative)
@@ -25,6 +25,10 @@ and updates it before ending.
 - Phase 5 agent and scraper-polish agent launched in parallel.
 - Scraper polish round 1 done (0c833de..703bd6b, 9 commits): shared HTTP client with retry/backoff/circuit breaker, structured logging, per-item failure isolation, idempotent upserts, pure parsers, 99 offline pytest tests (`scraper/venv/bin/python -m pytest scraper`). analyze.py: winner row ordering fixed, method_of_victory stored, structured JSON output, default model `claude-opus-5-5` (env `UFC_AI_MODEL`), server-side refusal fallback on. Verified SDK 2.16.0 accepts the params. Backlog item 3 resolved.
   - Scraper follow-ups: capture real trimmed pages as fixtures once hosts are reachable; drop unused `praw` pin; add `confidence DESC, id` tie-breaker in fight route; tighten `match_fighter` substring fallback; consider Batch API for analyze; Reddit User-Agent.
+
+- Phase 5 done (dc40ca5..f666e4f): focus rings fixed (block-level card links, parlay selects), mobile overflow fixed on every page at 375/768, skeleton shapes tuned on fighters/critics/parlay, shimmer direction fixed, critics retry/error handling fixed, lint 14 errors to 0. tsc, lint, build all pass.
+  - Left alone: PredictionAccuracy pops in with layout shift and no skeleton; CriticPicks / Tale of the Tape / parlay legs crammed at 375; critics event-switch race (stale response can overwrite newer); fighters pages lint passes only because of an unrelated eslint-disable.
+- Stage 2: independent review agent launched.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
