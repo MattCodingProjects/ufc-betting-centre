@@ -1,16 +1,18 @@
-import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { idParam, jsonError, jsonOk } from "@/lib/api";
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ eventId: string }> }
 ) {
-  const { eventId } = await params;
+  const id = idParam((await params).eventId, "event id");
+  if (!id.ok) return id.response;
+  const eventId = id.value;
   const db = getDb();
 
   const event = db.prepare("SELECT * FROM events WHERE id = ?").get(eventId);
   if (!event) {
-    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    return jsonError(404, "Event not found");
   }
 
   const fights = db
@@ -32,5 +34,5 @@ export async function GET(
     )
     .all(eventId);
 
-  return NextResponse.json({ event, fights });
+  return jsonOk({ event, fights });
 }
