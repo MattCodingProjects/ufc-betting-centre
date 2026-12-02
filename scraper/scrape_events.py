@@ -372,10 +372,19 @@ def _keep_known(new, old):
     return new if new is not None else old
 
 
+# Results that have no winner. A scrape reporting one clears the stored
+# winner (an overturned result must not keep crediting the old winner).
+NO_WINNER_METHODS = (DRAW, NO_CONTEST)
+
+
 def _merge_result(row, fight, winner_id):
     """(winner_id, *RESULT_FIELDS) after applying a scraped result to `row`."""
+    if fight.get("result_method") in NO_WINNER_METHODS:
+        merged_winner = None
+    else:
+        merged_winner = _keep_known(winner_id, row["winner_id"])
     return (
-        _keep_known(winner_id, row["winner_id"]),
+        merged_winner,
         *(_keep_known(fight.get(k), row[k]) for k in RESULT_FIELDS),
     )
 
@@ -393,11 +402,14 @@ def upsert_fight(db, event_id, fight):
 
     The pairing is matched in either corner order so a corner swap on the
     site does not create a duplicate row. A known winner or result field is
-    never cleared by a scrape that lacks it.
+    never cleared by a scrape that lacks it; only a Draw or No Contest result
+    clears the winner.
     """
     a_id = upsert_fighter(db, fight["name_a"])
     b_id = upsert_fighter(db, fight["name_b"])
     winner_id = {"a": a_id, "b": b_id}.get(fight["winner"])
+    if fight.get("result_method") in NO_WINNER_METHODS:
+        winner_id = None
 
     row = _find_fight_row(db, event_id, a_id, b_id)
     if row is None:
@@ -476,7 +488,8 @@ FIGHT_DEPENDENTS = ("predictions", "recommended_bets", "social_posts", "odds_sna
 
 def prune_stale_fights(db, event_id, fights):
     """Delete fights of the event that the scraped card no longer lists and
-    that have no winner, with their dependent rows. A fight with manual odds
+    that have no result (no winner and no result method: a Draw or No Contest
+    is a result too), with their dependent rows. A fight with manual odds
     (entered by the user) is never deleted. Returns rows deleted (fights), or
     0 when pruning was skipped as unsafe."""
     if not fights:
@@ -485,12 +498,13 @@ def prune_stale_fights(db, event_id, fights):
     if len(listed) < len(fights):
         return 0  # a listed fighter is unknown: the card was not fully saved
     rows = db.execute(
-        "SELECT id, fighter_a_id, fighter_b_id, winner_id FROM fights WHERE event_id = ?",
+        "SELECT id, fighter_a_id, fighter_b_id, winner_id, result_method FROM fights "
+        "WHERE event_id = ?",
         (event_id,),
     ).fetchall()
     stale = [
         r["id"] for r in rows
-        if r["winner_id"] is None
+        if r["winner_id"] is None and r["result_method"] is None
         and frozenset((r["fighter_a_id"], r["fighter_b_id"])) not in listed
     ]
     if not stale:

@@ -237,22 +237,26 @@ def _fight_id(db, name_a):
 URL = "https://www.ufc.com/event/ufc-fight-night-test"
 
 
-def test_fights_dropped_from_the_card_are_removed_unless_they_have_a_winner(db):
+def test_fights_dropped_from_the_card_are_removed_unless_they_have_a_result(db):
     listing = _listing(("UFC 999", URL, 10))
     _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"),
                                   ("E Eps", "F Phi"), ("G Gam", "H Eta"))})
     eid = db.execute("SELECT id FROM events").fetchone()[0]
     stale = _fight_id(db, "C Gamma")
     _add_dependents(db, stale)
-    # A fight with a recorded result is history and is never removed.
+    # A fight with a recorded result is history and is never removed; a
+    # No Contest (no winner) is a result too.
     db.execute("UPDATE fights SET winner_id = fighter_a_id WHERE id = ?", (_fight_id(db, "E Eps"),))
+    db.execute("UPDATE fights SET result_method = 'No Contest' WHERE id = ?",
+               (_fight_id(db, "G Gam"),))
 
-    # C Gamma's opponent is replaced; E Eps vs F Phi disappears from the page.
+    # C Gamma's opponent is replaced; E Eps vs F Phi and G Gam vs H Eta
+    # disappear from the page.
     stats = _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "Z Zeta"),
-                                          ("G Gam", "H Eta"))})
+                                          ("I Iota", "J Kappa"))})
     assert stats.finish(se.log) == 0
     assert _fights(db, eid) == ["A Alpha vs B Beta", "C Gamma vs Z Zeta",
-                                "E Eps vs F Phi", "G Gam vs H Eta"]
+                                "E Eps vs F Phi", "G Gam vs H Eta", "I Iota vs J Kappa"]
     for table in ("predictions", "recommended_bets", "social_posts"):
         assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE fight_id = ?",
                           (stale,)).fetchone()[0] == 0
@@ -561,3 +565,35 @@ def test_a_stale_fight_with_manual_odds_is_never_pruned(db, caplog):
     assert "C Gamma vs D Delta" in text and "1 manual odds row(s)" in text
     assert ("predictions=1, recommended_bets=1, social_posts=1, odds_snapshots=1"
             in text)
+
+
+@pytest.mark.parametrize("method", ["No Contest", "Draw"])
+def test_a_no_contest_or_draw_clears_the_old_winner(db, method):
+    eid, _ = se.upsert_event(db, {"name": "E", "date": "2030-01-01", "location": ""})
+    won = {**_fight("A One", "B Two"), "winner": "a", "result_method": "KO/TKO",
+           "result_round": 1, "result_time": "1:00", "result_detail": "Punches"}
+    se.upsert_fight(db, eid, won)
+    fid = db.execute("SELECT id FROM fights").fetchone()[0]
+    overturned = {**won, "winner": None, "result_method": method, "result_round": None,
+                  "result_time": None, "result_detail": "Overturned"}
+
+    assert se.update_fight_result(db, eid, overturned) == "updated"
+    assert _result_row(db, fid) == (None, method, 1, "1:00", "Overturned")
+    assert se.update_fight_result(db, eid, overturned) == "unchanged"
+
+    # The same through the full card upsert, from a fresh win.
+    se.upsert_fight(db, eid, won)
+    assert _result_row(db, fid)[0] is not None
+    assert se.upsert_fight(db, eid, overturned) == "updated"
+    assert _result_row(db, fid)[:2] == (None, method)
+    # A scrape that lacks a result still never clears anything.
+    assert se.update_fight_result(db, eid, _fight("A One", "B Two")) == "unchanged"
+    assert _result_row(db, fid)[:2] == (None, method)
+
+
+def test_a_new_fight_with_a_no_contest_has_no_winner(db):
+    eid, _ = se.upsert_event(db, {"name": "E", "date": "2030-01-01", "location": ""})
+    se.upsert_fight(db, eid, {**_fight("A One", "B Two"), "winner": "a",
+                              "result_method": "No Contest"})
+    assert _result_row(db, db.execute("SELECT id FROM fights").fetchone()[0])[:2] == (
+        None, "No Contest")
