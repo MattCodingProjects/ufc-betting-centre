@@ -39,7 +39,7 @@ and updates it before ending.
     - Owner action: duplicate events created before this fix are not merged automatically; existing 0.50/0.50 AI rows are not rewritten (accuracy route fix covers them).
 
   - UI fixes done (e10aadd..32a733a).
-- Stage 3: checkpoint written (`docs/CHECKPOINT-2026-12-02.md`), tagged `checkpoint-2026-12-02-polish`. tsc/lint/build/pytest all green.
+- Stage 3: checkpoint written (`docs/CHECKPOINT-2026-12-02.md`), checkpoint commit `670d6b6` (tag push refused by proxy, tag is local only). tsc/lint/build/pytest all green.
 - Stage 4 starting from the planning agent's plan.
 
 ## Backlog (app bugs found while seeding, for stage 4)

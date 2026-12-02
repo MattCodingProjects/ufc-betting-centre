@@ -1,6 +1,6 @@
 # Checkpoint: 2026-12-02 (polish pass complete)
 
-Tag: `checkpoint-2026-12-02-polish`
+Commit: `670d6b6` (a local tag `checkpoint-2026-12-02-polish` was created, but the session's git proxy refused to push tags)
 Branch: `claude/intelligent-babbage-m6f2bh` (contains everything on `ui/brutalist-redesign` plus the work below)
 
 ## State at this checkpoint
@@ -51,5 +51,5 @@ Branch: `claude/intelligent-babbage-m6f2bh` (contains everything on `ui/brutalis
 ## How to roll back to here
 
 ```bash
-git checkout checkpoint-2026-12-02-polish
+git checkout 670d6b6
 ```
