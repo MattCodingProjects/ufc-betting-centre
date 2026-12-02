@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { idParam, jsonError, jsonOk } from "@/lib/api";
+import { idParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 
 interface FightRow {
   id: number;
@@ -28,7 +28,7 @@ function computeBoutLabel(fight: FightRow, orders: number[]): BoutLabel {
   return fight.card_position === "main" ? "MAIN CARD" : "PRELIM";
 }
 
-export async function GET(
+async function getFight(
   _request: Request,
   { params }: { params: Promise<{ eventId: string; fightId: string }> }
 ) {
@@ -96,3 +96,5 @@ export async function GET(
     socialPosts,
   });
 }
+
+export const GET = withErrorHandling("GET /api/events/[eventId]/fights/[fightId]", getFight);
