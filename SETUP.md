@@ -174,5 +174,6 @@ Doing all three (rebuild, then chmod, then rm .next, then dev) is a safe one-sho
 - **AI analysis step shows SKIPPED · NO API KEY**: `ANTHROPIC_API_KEY` is not in `.env.local` (or the shell). Add it and restart `npm run dev`.
 - **AI analysis step fails alone**: check the dev server console. A Claude refusal or a cut-off reply counts as a failure for that fight and keeps its previous analysis. A suggested bet with an unsupported `bet_type` is dropped quietly (logged only with `SCRAPER_LOG_LEVEL=DEBUG`).
 - **Upcoming demo events are gone or show as past**: the demo dates are relative to the day you seeded. Run `python3 scraper/seed_demo.py --reset`.
+- **A route 500s with `require is not defined` in `npm run dev`** (seen with Turbopack right after new pages were added): Turbopack is serving a stale dev bundle for it. Re-save the affected file (the page or route) so it rebuilds, or stop and restart `npm run dev`.
 - **`npm test` fails in global setup**: `python3` is not on your PATH (see "Running the tests"), or the Node version is older than 22.12.
 - **`npm error ENOENT ... package.json` on Windows**: you're running `npm run dev` from the wrong folder. `cd` into `UFC Betting Centre/` first.
