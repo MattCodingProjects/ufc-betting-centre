@@ -90,6 +90,7 @@ export default function OddsInput({ label, subject, onSubmit, autoFocus = false 
           className="shrink-0 border border-ufc-gold text-ufc-gold font-mono text-label-sm px-3 py-2 transition-colors duration-fast ease-mech hover:bg-ufc-gold hover:text-ufc-black disabled:opacity-50"
         >
           {busy ? "SAVING" : "SAVE"}
+          <span className="sr-only"> price for {subject}</span>
         </button>
       </div>
       {/* Keyed so an error mounts a fresh role=alert node, which screen
