@@ -277,7 +277,8 @@ export default function LogBetDialog({ legs, defaultStake, modelProbability, onC
               </div>
               <div className="min-w-0">
                 <div className="font-mono text-label-sm text-ufc-gray-2 mb-1">RETURNS</div>
-                <div className="font-mono text-mono-data text-white tabular-nums py-2" aria-live="polite">
+                {/* Not a live region: it would re-announce on every keystroke. */}
+                <div className="font-mono text-mono-data text-white tabular-nums py-2">
                   {payout !== null ? formatMoney(Math.round(payout * 100) / 100) : "-"}
                   {payout !== null && stake !== null && (
                     <span className="block font-mono text-label-sm text-ufc-gray-2">

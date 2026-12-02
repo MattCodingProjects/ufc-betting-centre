@@ -8,6 +8,7 @@ import PageTitle from "@/components/PageTitle";
 import SectionRule from "@/components/SectionRule";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import LiveStatus, { NO_ANNOUNCEMENT, announce } from "@/components/ui/LiveStatus";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useBankroll } from "@/lib/useBankroll";
 import { formatMoney, formatOdds, formatSignedMoney, type OddsFormat } from "@/lib/odds";
@@ -397,7 +398,7 @@ export default function LedgerPage() {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState<BetStatus | "all">("all");
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState(NO_ANNOUNCEMENT);
   const listRef = useRef<HTMLElement>(null);
   // Set by a successful action; once the reload renders, focus that fell to
   // the page (the bet was deleted or left the filter) moves to the list.
@@ -440,7 +441,7 @@ export default function LedgerPage() {
           return json?.error ?? `Request failed (${res.status})`;
         }
         refocusList.current = true;
-        setAnnouncement(done);
+        setAnnouncement((prev) => announce(prev, done));
         reload();
         return null;
       } catch {
@@ -457,9 +458,7 @@ export default function LedgerPage() {
   return (
     <div>
       <PageTitle title="Bet ledger" />
-      <div role="status" aria-atomic="true" className="sr-only" data-testid="ledger-status">
-        {announcement}
-      </div>
+      <LiveStatus announcement={announcement} testId="ledger-status" />
       <nav aria-label="Breadcrumb" className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link href="/" className="hover:text-white">
           HOME
