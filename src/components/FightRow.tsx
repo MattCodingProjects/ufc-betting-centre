@@ -49,7 +49,7 @@ export default function FightRow({
   if (variant === "compact") {
     const showProb = aFavored === null ? null : aFavored ? probA : probB;
     return (
-      <Link href={`/events/${eventId}/fights/${id}`}>
+      <Link href={`/events/${eventId}/fights/${id}`} className="block">
         <div className="border border-ufc-border bg-ufc-dark mb-1.5 px-5 py-3.5 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-4 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
           {index !== undefined && (
             <span className="font-mono text-label-sm text-ufc-gray-2">
@@ -86,7 +86,7 @@ export default function FightRow({
   }
 
   return (
-    <Link href={`/events/${eventId}/fights/${id}`}>
+    <Link href={`/events/${eventId}/fights/${id}`} className="block">
       <div className="border-2 border-white bg-ufc-dark mb-2.5 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
         <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
           <div className="p-5 border-r-2 border-ufc-border-soft grid grid-cols-[1fr_auto] gap-4 items-end">
