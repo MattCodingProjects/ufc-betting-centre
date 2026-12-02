@@ -32,8 +32,12 @@ const PAGES = [
   { name: "fight-1-1", path: "/events/1/fights/1" },
   { name: "fighters", path: "/fighters" },
   { name: "fighter-17", path: "/fighters/17" },
+  { name: "fighter-29", path: "/fighters/29" },
   { name: "critics", path: "/critics" },
   { name: "parlay", path: "/parlay" },
+  { name: "events-archive", path: "/events" },
+  { name: "event-4", path: "/events/4" },
+  { name: "accuracy", path: "/accuracy" },
 ];
 const WIDTHS = [375, 768, 1280];
 const TIMEZONE = "America/Los_Angeles";
