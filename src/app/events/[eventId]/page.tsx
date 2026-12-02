@@ -62,6 +62,9 @@ export default function FightCardPage() {
   }, [eventId]);
 
   useEffect(() => {
+    // Data fetch on mount and when eventId changes. The synchronous setLoading(true)/setError(...) inside
+    // matches the initial state here, so it does not cascade a render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     refetch();
   }, [refetch]);
 

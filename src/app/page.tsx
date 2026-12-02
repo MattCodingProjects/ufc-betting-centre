@@ -170,6 +170,9 @@ export default function EventsPage() {
   }
 
   useEffect(() => {
+    // Data fetch on mount. The synchronous setLoading(true)/setError(...) inside
+    // matches the initial state here, so it does not cascade a render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadEvents();
   }, []);
 
