@@ -199,7 +199,7 @@ function FighterPicker({
               }
             }
           }}
-          className="w-full min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold"
+          className="w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold"
         />
         <ul
           id={`${id}-list`}

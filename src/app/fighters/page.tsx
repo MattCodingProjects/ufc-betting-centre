@@ -377,7 +377,7 @@ function FightersBrowser() {
               autoComplete="off"
               spellCheck={false}
               maxLength={MAX_QUERY}
-              className="w-full min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold"
+              className="w-full min-w-0 bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-body px-3 py-2 placeholder:text-ufc-gray-2 focus:border-ufc-gold"
             />
           </div>
           <div role="group" aria-labelledby="fighter-scope-label" className="min-w-0">
@@ -406,7 +406,7 @@ function FightersBrowser() {
               id="fighter-sort"
               value={sort}
               onChange={(e) => update({ sort: e.target.value as Sort })}
-              className="w-full md:w-auto bg-ufc-darker border border-ufc-border text-white font-mono text-label-md uppercase px-3 py-2 focus:border-ufc-gold"
+              className="w-full md:w-auto bg-ufc-darker border border-ufc-gray-1 text-white font-mono text-label-md uppercase px-3 py-2 focus:border-ufc-gold"
             >
               {(Object.keys(SORT_LABELS) as Sort[]).map((s) => (
                 <option key={s} value={s}>
