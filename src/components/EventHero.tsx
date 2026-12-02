@@ -42,7 +42,7 @@ export default function EventHero({
     .toUpperCase();
 
   return (
-    <Link href={`/events/${id}`}>
+    <Link href={`/events/${id}`} className="block">
       <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
         {/* Left: info */}
         <div className="p-6 border-r-2 border-ufc-border-soft">
