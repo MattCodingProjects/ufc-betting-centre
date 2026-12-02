@@ -104,6 +104,7 @@ export default function ParlayPage() {
   const [stakeText, setStakeText] = useState(DEFAULT_STAKE);
   // Set when the stake field is left; cleared once the text is valid again, so
   // the error does not flash while a valid amount is being typed ("25.").
+  // Text no amount can start with ("abc") is flagged at once.
   const [stakeChecked, setStakeChecked] = useState(false);
   const [logging, setLogging] = useState(false);
   const formId = useId();
@@ -278,7 +279,8 @@ export default function ParlayPage() {
   }
 
   const stakeAmount = parseStake(stakeText);
-  const stakeInvalid = stakeChecked && stakeText.trim() !== "" && stakeAmount === null;
+  const stakeInvalid =
+    stakeText.trim() !== "" && stakeAmount === null && (stakeChecked || !couldBecomeStake(stakeText));
   const payout = stakeAmount !== null && combined.decimal !== null ? stakeAmount * combined.decimal : null;
   const ev =
     stakeAmount !== null && combined.decimal !== null && combined.probability !== null
@@ -817,6 +819,11 @@ function parseStake(text: string): number | null {
   if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
   const n = Number(s);
   return n > 0 && n <= 10_000_000 ? n : null;
+}
+
+/** True while the text could still become a valid stake by typing more ("25."). */
+function couldBecomeStake(text: string): boolean {
+  return /^\d*(\.\d{0,2})?$/.test(text.trim().replace(/[$,]/g, ""));
 }
 
 function Metric({ label, sub, children }: { label: string; sub?: string; children: ReactNode }) {
