@@ -28,6 +28,87 @@ interface FightData {
   weight_class: string;
   card_position: string;
   bout_order?: number;
+  fighter_a_id?: number;
+  fighter_b_id?: number;
+  winner_id?: number | null;
+  result_method?: string | null;
+  result_round?: number | null;
+  result_time?: string | null;
+  result_detail?: string | null;
+  ai_pick_id?: number | null;
+}
+
+interface ResultSummary {
+  isPast: boolean;
+  aiCorrect: number;
+  aiTotal: number;
+}
+
+const NO_RESULTS: ResultSummary = { isPast: false, aiCorrect: 0, aiTotal: 0 };
+
+function isResolved(f: FightData): boolean {
+  return (
+    (f.winner_id ?? null) !== null ||
+    f.result_method === "Draw" ||
+    f.result_method === "No Contest"
+  );
+}
+
+/** "SUBMISSION · R3 4:25", plus " · REAR-NAKED CHOKE" with `detail`. */
+function resultLabelFor(f: FightData, { detail }: { detail: boolean }): string | null {
+  const parts: string[] = [];
+  if (f.result_method) parts.push(f.result_method.toUpperCase());
+  const roundTime = [
+    f.result_round != null ? `R${f.result_round}` : null,
+    f.result_time || null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (roundTime) parts.push(roundTime);
+  if (detail && f.result_detail && f.result_detail.toUpperCase() !== parts[0]) {
+    parts.push(f.result_detail.toUpperCase());
+  }
+  if (parts.length > 0) return parts.join(" · ");
+  return isResolved(f) ? "FINAL" : null;
+}
+
+/** Result props for FightRow; empty for a fight shown as upcoming. */
+function resultPropsFor(
+  f: FightData,
+  resultsMode: boolean,
+  isPast: boolean,
+  { detail }: { detail: boolean }
+) {
+  if (!resultsMode) return {};
+  const winner = f.winner_id ?? null;
+  if (!isResolved(f)) {
+    return isPast ? { resultLabel: "NO RESULT YET" } : {};
+  }
+  const winnerSide: "a" | "b" | null =
+    winner === null ? null : winner === f.fighter_a_id ? "a" : winner === f.fighter_b_id ? "b" : null;
+  const aiPick = f.ai_pick_id ?? null;
+  return {
+    winnerSide,
+    resultLabel: resultLabelFor(f, { detail }),
+    aiCorrect: winner !== null && aiPick !== null ? aiPick === winner : null,
+  };
+}
+
+function aiTallyOf(card: FightData[]): { correct: number; total: number } {
+  let correct = 0;
+  let total = 0;
+  for (const f of card) {
+    const winner = f.winner_id ?? null;
+    const pick = f.ai_pick_id ?? null;
+    if (winner === null || pick === null) continue;
+    total += 1;
+    if (pick === winner) correct += 1;
+  }
+  return { correct, total };
+}
+
+function tallyText({ correct, total }: { correct: number; total: number }): string {
+  return total === 0 ? "AI N/A" : `AI ${correct}/${total}`;
 }
 
 interface EventData {
@@ -43,6 +124,7 @@ export default function FightCardPage() {
   const eventId = Number(params.eventId);
   const [event, setEvent] = useState<EventData | null>(null);
   const [fights, setFights] = useState<FightData[]>([]);
+  const [summary, setSummary] = useState<ResultSummary>(NO_RESULTS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -55,12 +137,18 @@ export default function FightCardPage() {
         // Unknown event: render the not-found EmptyState, not a retryable error.
         setEvent(null);
         setFights([]);
+        setSummary(NO_RESULTS);
         return;
       }
       if (!res.ok) throw new Error("API error");
       const data = await res.json();
       setEvent(data.event ?? null);
       setFights(data.fights ?? []);
+      setSummary({
+        isPast: data.isPast === true,
+        aiCorrect: Number(data.aiCorrect) || 0,
+        aiTotal: Number(data.aiTotal) || 0,
+      });
     } catch {
       setError(true);
     } finally {
@@ -118,17 +206,29 @@ export default function FightCardPage() {
     return undefined;
   }
 
-  const dateLabel = formatEventDate(event.date);
+  const { isPast } = summary;
+  // Results mode: a past event, or an event with at least one result in
+  // (fight night). Without results the page renders as the upcoming card.
+  const resultsMode = isPast || fights.some(isResolved);
+  const resolvedCount = fights.filter(isResolved).length;
+  const aiGood = summary.aiCorrect * 2 >= summary.aiTotal;
+
+  function sectionMeta(card: FightData[]): string {
+    const count = `${card.length} FIGHTS`;
+    return resultsMode ? `${count} · ${tallyText(aiTallyOf(card))}` : count;
+  }
+
+  const dateLabel = formatEventDate(event.date, isPast ? { year: true } : undefined);
   const countdownLabel =
     eventDayState(event.date) === "upcoming" ? "COUNTDOWN" : "STATUS";
 
   return (
     <div>
       <Link
-        href="/"
+        href={isPast ? "/events" : "/"}
         className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"
       >
-        ← EVENTS / {event.name.toUpperCase()}
+        ← {isPast ? "PAST EVENTS" : "EVENTS"} / {event.name.toUpperCase()}
       </Link>
 
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
@@ -140,13 +240,43 @@ export default function FightCardPage() {
           <h1 className="font-display text-display-lg text-white mt-1.5">
             {event.name}
           </h1>
+          {resultsMode && (
+            <Link
+              href={`/critics?event=${event.id}`}
+              className="inline-block mt-3 font-mono text-label-md text-ufc-red tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"
+            >
+              VIEW CRITICS →
+            </Link>
+          )}
         </div>
-        <div className="sm:text-right">
-          <div className="font-mono text-label-sm text-ufc-gray-2">{countdownLabel}</div>
-          <div className="mt-1">
-            <CountdownTimer targetDate={event.date} />
+        {resultsMode ? (
+          <div className="sm:text-right">
+            <div className="font-mono text-label-sm text-ufc-gray-2">
+              RESULTS · {resolvedCount}/{fights.length} DECIDED
+            </div>
+            <div className="mt-1 font-display text-[36px] leading-[0.9] tracking-tighter text-white">
+              {summary.aiTotal === 0 ? (
+                <span className="text-ufc-gray-1">AI N/A</span>
+              ) : (
+                <>
+                  AI{" "}
+                  <span className={aiGood ? "text-ufc-teal" : "text-ufc-red"}>
+                    {summary.aiCorrect}
+                  </span>
+                  <span className="text-ufc-gray-2">/{summary.aiTotal}</span>
+                  <span className="sr-only"> picks correct</span>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="sm:text-right">
+            <div className="font-mono text-label-sm text-ufc-gray-2">{countdownLabel}</div>
+            <div className="mt-1">
+              <CountdownTimer targetDate={event.date} />
+            </div>
+          </div>
+        )}
       </div>
 
       {fights.length === 0 && (
@@ -162,7 +292,7 @@ export default function FightCardPage() {
           <SectionRule
             title="MAIN CARD"
             color="red"
-            meta={`${mainCard.length} FIGHTS`}
+            meta={sectionMeta(mainCard)}
           />
           {mainCard.map((f, i) => (
             <FightRow
@@ -188,6 +318,7 @@ export default function FightCardPage() {
               fighterBPhoto={f.fighter_b_photo}
               weightClass={f.weight_class}
               variant="full"
+              {...resultPropsFor(f, resultsMode, isPast, { detail: true })}
             />
           ))}
         </>
@@ -198,7 +329,7 @@ export default function FightCardPage() {
           <SectionRule
             title="PRELIMS"
             color="gray"
-            meta={`${prelims.length} FIGHTS`}
+            meta={sectionMeta(prelims)}
           />
           {prelims.map((f, i) => (
             <FightRow
@@ -222,6 +353,7 @@ export default function FightCardPage() {
               fighterBProbability={f.fighter_b_probability}
               weightClass={f.weight_class}
               variant="compact"
+              {...resultPropsFor(f, resultsMode, isPast, { detail: false })}
             />
           ))}
         </>
