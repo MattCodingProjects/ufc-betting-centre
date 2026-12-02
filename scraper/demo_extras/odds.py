@@ -14,10 +14,10 @@
 All rows use source 'demo' and book 'DemoBook'.
 """
 
-import re
 from datetime import datetime, time, timedelta, timezone
 
 from demo_extras import sqlite_utc
+from selection import normalize_selection
 
 SEED_OFFSET = 1
 
@@ -31,25 +31,6 @@ SNAPSHOT_AGES = (("open", timedelta(days=5)), ("mid", timedelta(days=2)),
                  ("current", timedelta(hours=2)))
 
 BET_MARKETS = {"moneyline": "moneyline", "method": "method", "rounds": "rounds", "parlay": "other"}
-
-# Whitespace exactly as JavaScript's \s and String.prototype.trim() see it, so
-# the TS normalizeSelection and this function agree character for character
-# (Python's str.split() would also split on \x1c-\x1f and \x85).
-_JS_WS = "\t\n\x0b\x0c\r    -     　﻿"
-_WS_RUN = re.compile(f"[{_JS_WS}]+")
-_TRAILING = re.compile(r"[.!]+$")
-
-
-def normalize_selection(text):
-    """Selection key for a free-text pick.
-
-    Lowercase, collapse whitespace runs to one space, trim, strip trailing
-    ASCII '.' and '!' characters, trim again, prefix 'bet:'. Shared vectors:
-    scraper/tests/fixtures/selection_normalization.json.
-    """
-    s = _WS_RUN.sub(" ", text.lower()).strip(" ")
-    s = _TRAILING.sub("", s).strip(" ")
-    return "bet:" + s
 
 
 def _clamp(p):
