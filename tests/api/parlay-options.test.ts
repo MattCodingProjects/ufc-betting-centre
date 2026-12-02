@@ -85,6 +85,31 @@ describe("GET /api/parlay/options", () => {
     }
   });
 
+  it("gives each fight its scheduled rounds (5 for title bouts and main events)", async () => {
+    const { GET } = await import("@/app/api/parlay/options/route");
+    const res = await callRoute<(FightOptions & { scheduledRounds: number })[]>(
+      GET,
+      "/api/parlay/options"
+    );
+    const byId = new Map(res.body.map((f) => [f.fightId, f.scheduledRounds]));
+    expect(byId.get(1)).toBe(5); // Lightweight Title Bout, main event of event 1
+    expect(byId.get(2)).toBe(3);
+    const raw = openRawDb(dbFile());
+    try {
+      const rows = raw
+        .prepare(
+          `SELECT f.id, f.weight_class, f.bout_order,
+             (SELECT MAX(x.bout_order) FROM fights x WHERE x.event_id = f.event_id) AS top
+           FROM fights f`
+        )
+        .all() as { id: number; weight_class: string; bout_order: number; top: number }[];
+      const expected = new Map(rows.map((r) => [r.id, /title/i.test(r.weight_class) || r.bout_order === r.top ? 5 : 3]));
+      for (const f of res.body) expect(f.scheduledRounds, `fight ${f.fightId}`).toBe(expected.get(f.fightId));
+    } finally {
+      raw.close();
+    }
+  });
+
   it("offers both moneyline sides for analysed fights", async () => {
     const { GET } = await import("@/app/api/parlay/options/route");
     const res = await callRoute<FightOptions[]>(GET, "/api/parlay/options");

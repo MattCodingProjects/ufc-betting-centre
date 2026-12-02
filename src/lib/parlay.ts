@@ -254,6 +254,8 @@ export interface ParlayFight extends FightSides {
   weightClass: string;
   cardPosition: string;
   boutOrder: number;
+  /** 5 for title bouts and main events, else 3. */
+  scheduledRounds: number;
   markets: ParlayMarket[];
 }
 
@@ -390,18 +392,23 @@ interface Outcome {
 
 /**
  * Every distinguishable way a fight with a winner can end: either corner,
- * a finish in any half round of a five round fight (lines are at N.5
+ * a finish in any half round of the scheduled rounds (lines are at N.5
  * rounds, so one midpoint per 150 s slot separates them all) or a decision
- * after three or five rounds.
+ * at the final bell. `sides.scheduledRounds` is 3 or 5; when it is unknown
+ * the fight is modelled as up to five rounds with a decision after three or
+ * five.
  */
 function outcomes(sides: FightSides): Outcome[] {
+  const scheduled = sides.scheduledRounds === 3 || sides.scheduledRounds === 5 ? sides.scheduledRounds : null;
+  const rounds = scheduled ?? 5;
+  const decisions = scheduled === null ? [3, 5] : [scheduled];
   const list: Outcome[] = [];
   for (const winner of [sides.fighterAId, sides.fighterBId]) {
-    for (let slot = 0; slot < 10; slot++) {
+    for (let slot = 0; slot < rounds * 2; slot++) {
       const elapsed = slot * 150 + 75;
       list.push({ winner, method: "KO/TKO", elapsed }, { winner, method: "Submission", elapsed });
     }
-    list.push({ winner, method: "Decision", elapsed: 900 }, { winner, method: "Decision", elapsed: 1500 });
+    for (const r of decisions) list.push({ winner, method: "Decision", elapsed: r * ROUND_SECONDS });
   }
   return list;
 }
@@ -439,7 +446,10 @@ export type Conflict =
  * both moneyline sides, a pick and its inverse, or any two picks with no
  * common outcome (e.g. "A by KO/TKO" with "B to win"). `with` is the legId
  * it clashes with. `sides` lets labels be resolved to fighters; without it
- * only market ids and inverse labels are compared.
+ * only market ids and inverse labels are compared. With
+ * `sides.scheduledRounds` the outcomes stop at the scheduled length, so
+ * "Over 3.5 rounds" cannot go with "goes the distance" on a three round
+ * bout.
  */
 export function findConflicts(
   slip: ConflictLeg[],

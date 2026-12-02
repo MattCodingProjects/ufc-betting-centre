@@ -223,6 +223,19 @@ describe("findConflicts", () => {
     expect(findConflicts(rounds, leg("b", "rec-8", "Over 2.5 rounds"), SIDES)?.kind).toBe("contradiction");
   });
 
+  it("models the scheduled rounds: a three round bout cannot go past round 3", () => {
+    const slip = [leg("a", "rec-1", "Over 3.5 rounds")];
+    const distance = leg("b", "rec-2", "Fight goes the distance");
+    expect(findConflicts(slip, distance, { ...SIDES, scheduledRounds: 3 })?.kind).toBe("contradiction");
+    expect(findConflicts(slip, distance, { ...SIDES, scheduledRounds: 5 })).toBeNull();
+    // Unknown schedule: a five round decision is possible, so allow it.
+    expect(findConflicts(slip, distance, SIDES)).toBeNull();
+    // Five rounds: a decision is at 25:00, past Over 4.5 and never Under 4.5.
+    const five = { ...SIDES, scheduledRounds: 5 };
+    expect(findConflicts([leg("a", "rec-1", "Under 4.5 rounds")], distance, five)?.kind).toBe("contradiction");
+    expect(findConflicts([leg("a", "rec-1", "Under 4.5 rounds")], distance, { ...SIDES, scheduledRounds: 3 })).toBeNull();
+  });
+
   it("treats a moneyline by name and by market id as the same bet", () => {
     const slip = [leg("a", "ml-23", "Valen Ashcombe to win")];
     expect(findConflicts(slip, leg("b", "rec-1", "Valen Ashcombe to win"), SIDES)).toEqual({

@@ -65,7 +65,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   value panel's bankroll settings, and is kept in localStorage.
   - **Blocked legs**: a leg already on the slip, or one that cannot win
     together with a leg on it (both moneyline sides, a pick and its inverse,
-    "A by KO/TKO" with "B to win"), is refused when you add it.
+    "A by KO/TKO" with "B to win", "Over 3.5 rounds" with "goes the
+    distance" on a three round bout), is refused when you add it.
   - **Correlated legs**: two legs on the same fight are flagged and Kelly is
     off for the slip, because multiplying their probabilities is wrong.
   - **Grading** once a fight is final: moneyline legs win or lose, and a
