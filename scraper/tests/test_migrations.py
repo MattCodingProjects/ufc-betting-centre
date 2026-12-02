@@ -265,6 +265,51 @@ def test_backups_are_pruned_to_the_newest_five(tmp_path):
     assert old[-4:] == kept[:4]  # oldest pruned, the new backup sorts last
 
 
+def test_backup_name_is_claimed_atomically(tmp_path, monkeypatch):
+    path = tmp_path / "ufc.db"
+    make_baseline(path)
+    # Two runners in the same millisecond.
+    monkeypatch.setattr(migrate, "_utc_stamp", lambda: "20261202T153000123Z")
+    conn = connect(path)
+    try:
+        first = migrate.backup_database(conn, "0001_x")
+        # The second runner checked for the name before the first wrote it.
+        real_exists = os.path.exists
+        monkeypatch.setattr(
+            os.path, "exists",
+            lambda p: False if f"{os.sep}backups{os.sep}" in str(p) else real_exists(p),
+        )
+        second = migrate.backup_database(conn, "0001_x")
+    finally:
+        conn.close()
+    assert os.path.basename(first) == "ufc-20261202T153000123Z-pre-0001_x.db"
+    assert os.path.basename(second) == "ufc-20261202T153000123Z-pre-0001_x-2.db"
+    for f in (first, second):
+        copy = sqlite3.connect(f)
+        try:
+            assert copy.execute("SELECT COUNT(*) FROM events").fetchone()[0] > 0
+        finally:
+            copy.close()
+
+
+def test_prune_orders_by_timestamp_then_suffix(tmp_path):
+    names = [
+        "ufc-20260101T000000000Z-pre-0001_x.db",
+        "ufc-20260102T000000000Z-pre-0001_x.db",
+        "ufc-20260102T000000000Z-pre-0001_x-2.db",
+        "ufc-20260102T000000000Z-pre-0001_x-10.db",
+        "unrelated.db",
+    ]
+    for n in names:
+        (tmp_path / n).write_bytes(b"")
+    migrate.prune_backups(str(tmp_path), "ufc", keep=2)
+    assert sorted(os.listdir(tmp_path)) == [
+        "ufc-20260102T000000000Z-pre-0001_x-10.db",
+        "ufc-20260102T000000000Z-pre-0001_x-2.db",
+        "unrelated.db",
+    ]
+
+
 def test_concurrent_runners_apply_each_migration_once(tmp_path):
     path = tmp_path / "c.db"
     make_baseline(path)

@@ -142,6 +142,26 @@ def _utc_stamp():
     return now.strftime("%Y%m%dT%H%M%S") + f"{now.microsecond // 1000:03d}Z"
 
 
+def _claim_backup_name(backup_dir, base):
+    """Create an empty <base>.db (or <base>-2.db, -3, ...) and return its path.
+
+    O_CREAT | O_EXCL makes the claim atomic: two runners started in the same
+    millisecond never get the same name (an exists() check followed by
+    VACUUM INTO could hand both the same one).
+    """
+    target = os.path.join(backup_dir, base + ".db")
+    n = 2
+    while True:
+        try:
+            fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            target = os.path.join(backup_dir, f"{base}-{n}.db")
+            n += 1
+            continue
+        os.close(fd)
+        return target
+
+
 def backup_database(conn, first_pending_id, keep=BACKUP_KEEP):
     """VACUUM INTO <db dir>/backups/; returns the backup path or None."""
     db_file = _db_file(conn)
@@ -151,21 +171,36 @@ def backup_database(conn, first_pending_id, keep=BACKUP_KEEP):
     os.makedirs(backup_dir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(db_file))[0]
     base = f"{stem}-{_utc_stamp()}-pre-{first_pending_id}"
-    target = os.path.join(backup_dir, base + ".db")
-    n = 2
-    while os.path.exists(target):
-        target = os.path.join(backup_dir, f"{base}-{n}.db")
-        n += 1
-    conn.execute("VACUUM INTO ?", (target,))
+    target = _claim_backup_name(backup_dir, base)
+    try:
+        # VACUUM INTO accepts an existing empty file as its target.
+        conn.execute("VACUUM INTO ?", (target,))
+    except BaseException:
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+        raise
     prune_backups(backup_dir, stem, keep)
     return target
 
 
 def prune_backups(backup_dir, stem, keep=BACKUP_KEEP):
-    """Delete all but the newest `keep` <stem>-*-pre-*.db files."""
-    pattern = re.compile(rf"^{re.escape(stem)}-\d{{8}}T\d{{9}}Z-pre-.+\.db$")
-    names = sorted(n for n in os.listdir(backup_dir) if pattern.match(n))
-    for name in names[: max(0, len(names) - keep)]:
+    """Delete all but the newest `keep` <stem>-*-pre-*.db files.
+
+    Newest means latest timestamp, then highest -N suffix (a same-millisecond
+    "-2.db" is newer than its sibling but sorts before it by name).
+    """
+    pattern = re.compile(
+        rf"^{re.escape(stem)}-(\d{{8}}T\d{{9}}Z)-pre-(.+?)(?:-(\d+))?\.db$"
+    )
+    found = []
+    for name in os.listdir(backup_dir):
+        m = pattern.match(name)
+        if m:
+            found.append(((m.group(1), int(m.group(3) or 1), name), name))
+    found.sort()
+    for _, name in found[: max(0, len(found) - keep)]:
         try:
             os.remove(os.path.join(backup_dir, name))
         except OSError:

@@ -118,18 +118,44 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Delete all but the newest `keep` <stem>-*-pre-*.db files. */
+/**
+ * Delete all but the newest `keep` <stem>-*-pre-*.db files. Newest means
+ * latest timestamp, then highest -N suffix (a same-millisecond "-2.db" is
+ * newer than its sibling but sorts before it by name).
+ */
 export function pruneBackups(backupDir: string, stem: string, keep: number = BACKUP_KEEP): void {
-  const pattern = new RegExp(`^${escapeRegExp(stem)}-\\d{8}T\\d{9}Z-pre-.+\\.db$`);
-  const names = fs
-    .readdirSync(backupDir)
-    .filter((n) => pattern.test(n))
-    .sort();
-  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+  const pattern = new RegExp(`^${escapeRegExp(stem)}-(\\d{8}T\\d{9}Z)-pre-(.+?)(?:-(\\d+))?\\.db$`);
+  const found: { stamp: string; n: number; name: string }[] = [];
+  for (const name of fs.readdirSync(backupDir)) {
+    const m = pattern.exec(name);
+    if (m) found.push({ stamp: m[1], n: m[3] ? Number(m[3]) : 1, name });
+  }
+  const cmp = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+  found.sort((a, b) => cmp(a.stamp, b.stamp) || cmp(a.n, b.n) || cmp(a.name, b.name));
+  for (const { name } of found.slice(0, Math.max(0, found.length - keep))) {
     try {
       fs.unlinkSync(path.join(backupDir, name));
     } catch {
       // Another process may have removed it already.
+    }
+  }
+}
+
+/**
+ * Create an empty <base>.db (or <base>-2.db, -3, ...) and return its path.
+ * The "wx" flag makes the claim atomic: two runners started in the same
+ * millisecond never get the same name (an existsSync check followed by
+ * VACUUM INTO could hand both the same one).
+ */
+function claimBackupName(backupDir: string, base: string): string {
+  let target = path.join(backupDir, `${base}.db`);
+  for (let k = 2; ; k += 1) {
+    try {
+      fs.closeSync(fs.openSync(target, "wx"));
+      return target;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      target = path.join(backupDir, `${base}-${k}.db`);
     }
   }
 }
@@ -145,12 +171,18 @@ export function backupDatabase(
   const backupDir = path.join(path.dirname(file), "backups");
   fs.mkdirSync(backupDir, { recursive: true });
   const stem = path.basename(file, path.extname(file));
-  const base = `${stem}-${utcStamp()}-pre-${firstPendingId}`;
-  let target = path.join(backupDir, `${base}.db`);
-  for (let k = 2; fs.existsSync(target); k += 1) {
-    target = path.join(backupDir, `${base}-${k}.db`);
+  const target = claimBackupName(backupDir, `${stem}-${utcStamp()}-pre-${firstPendingId}`);
+  try {
+    // VACUUM INTO accepts an existing empty file as its target.
+    db.prepare("VACUUM INTO ?").run(target);
+  } catch (err) {
+    try {
+      fs.unlinkSync(target);
+    } catch {
+      // nothing to clean up
+    }
+    throw err;
   }
-  db.prepare("VACUUM INTO ?").run(target);
   pruneBackups(backupDir, stem, keep);
   return target;
 }
