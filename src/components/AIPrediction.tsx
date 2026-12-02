@@ -20,7 +20,7 @@ export default function AIPrediction({
   }
 
   return (
-    <div className="grid grid-cols-[auto_1fr] gap-6 items-start">
+    <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-6 items-start">
       {pickedFighterName && (
         <div className="border-2 border-ufc-teal p-4 text-center min-w-[180px]">
           <div className="font-mono text-label-sm text-ufc-teal">
