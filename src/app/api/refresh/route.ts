@@ -3,7 +3,13 @@ import { promisify } from "util";
 import path from "path";
 import { requireSameOrigin } from "@/lib/api";
 import { getDb } from "@/lib/db";
-import { parseRunResult, stripRunResult, toSqliteUtc, type RunStatus } from "@/lib/freshness";
+import {
+  parseRunResult,
+  stripRunResult,
+  toSqliteUtc,
+  type RunCounts,
+  type RunStatus,
+} from "@/lib/freshness";
 
 const execFileAsync = promisify(execFile);
 
@@ -28,21 +34,41 @@ const lock = globalThis as typeof globalThis & { __ufcRefreshRunning?: boolean }
 const SPAWN_ERROR_CODES = new Set(["ENOENT", "EACCES", "ENOTDIR", "EPERM"]);
 
 /**
- * Records a failed run for a step whose script never reported one (Python
- * could not be spawned, or it crashed or was killed before RunStats.finish).
- * Best-effort like the Python side: never throws, honours UFC_RECORD_RUNS=0.
+ * Records a run for a step whose script did not record one itself: Python
+ * could not be spawned, it crashed or was killed before RunStats.finish, or
+ * its UFC_RUN_RESULT line says `"recorded": false` (the script's own insert
+ * failed, e.g. the database was locked). Best-effort like the Python side:
+ * never throws, honours UFC_RECORD_RUNS=0.
  */
-function recordFailedRun(scraper: string, startedAt: Date, message: string): void {
+function recordRun(
+  scraper: string,
+  startedAt: Date,
+  status: RunStatus,
+  message: string | null,
+  counts: RunCounts | null = null
+): void {
   if (/^(0|false|no|off)$/i.test(process.env.UFC_RECORD_RUNS?.trim() ?? "")) return;
+  const c = counts ?? { inserted: 0, updated: 0, unchanged: 0, skipped: 0, failed: 0 };
   try {
     getDb()
       .prepare(
-        `INSERT INTO scraper_runs (scraper, origin, status, started_at, message)
-         VALUES (?, 'refresh', 'failed', ?, ?)`
+        `INSERT INTO scraper_runs (scraper, origin, status, started_at,
+           inserted, updated, unchanged, skipped, failed, message)
+         VALUES (?, 'refresh', ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(scraper, toSqliteUtc(startedAt), message.slice(0, 500));
+      .run(
+        scraper,
+        status,
+        toSqliteUtc(startedAt),
+        c.inserted,
+        c.updated,
+        c.unchanged,
+        c.skipped,
+        c.failed,
+        message ? message.slice(0, 500) : null
+      );
   } catch (err) {
-    console.error(`[Refresh] could not record failed ${scraper} run:`, err);
+    console.error(`[Refresh] could not record ${status} ${scraper} run:`, err);
   }
 }
 
@@ -140,6 +166,11 @@ export async function POST(request: Request) {
             const result = parseRunResult(stdout);
             const runStatus: RunStatus = result?.status ?? "success";
             const skipReason = runStatus === "skipped" ? (result?.skip_reason ?? null) : null;
+            // No result line, or the script's own insert failed: record the
+            // run here so /api/status still sees it.
+            if (!result || !result.recorded) {
+              recordRun(step.key, startedAt, runStatus, result?.message ?? null, result?.counts);
+            }
             results.push({
               key: step.key,
               step: step.name,
@@ -175,16 +206,26 @@ export async function POST(request: Request) {
             const shortDetail = tail(detail, ERROR_TAIL_BYTES);
             const spawnFailed =
               typeof error.code === "string" && SPAWN_ERROR_CODES.has(error.code);
-            // A script that reached RunStats.finish() already recorded its
-            // run; otherwise (no Python, crash, timeout kill) record it here.
+            // A script that reached RunStats.finish() usually recorded its
+            // run; otherwise (no Python, crash, timeout kill, or its own
+            // insert failed) record it here.
             const result = spawnFailed ? null : parseRunResult(error.stdout);
             if (!result) {
-              recordFailedRun(
+              recordRun(
                 step.key,
                 startedAt,
+                "failed",
                 spawnFailed
                   ? `could not start Python (${error.code}): ${pythonPath}`
                   : tail(error.message || "step failed", 500)
+              );
+            } else if (!result.recorded) {
+              recordRun(
+                step.key,
+                startedAt,
+                result.status,
+                result.message ?? tail(error.message || "step failed", 500),
+                result.counts
               );
             }
             results.push({

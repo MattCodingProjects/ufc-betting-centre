@@ -147,7 +147,18 @@ describe("parseRunResult", () => {
       skip_reason: "ANTHROPIC_API_KEY not set",
       message: "ANTHROPIC_API_KEY not set",
       recorded: true,
+      counts: null,
     });
+  });
+
+  it("reads the row counts when present and valid", () => {
+    const counts = { inserted: 1, updated: 2, unchanged: 3, skipped: 4, failed: 5 };
+    const line = (c: unknown) =>
+      `UFC_RUN_RESULT ${JSON.stringify({ scraper: "events", status: "partial", recorded: false, counts: c })}`;
+    expect(parseRunResult(line(counts))).toMatchObject({ recorded: false, counts });
+    expect(parseRunResult(line({ ...counts, failed: -1 }))?.counts).toBeNull();
+    expect(parseRunResult(line({ inserted: 1 }))?.counts).toBeNull();
+    expect(parseRunResult(line("nope"))?.counts).toBeNull();
   });
 
   it("ignores missing, malformed and unknown-status lines", () => {

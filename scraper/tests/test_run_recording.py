@@ -125,7 +125,9 @@ def test_records_one_row_per_finish(recording, capsys):
     assert row["finished_at"] >= row["started_at"]
     out = result_line(capsys.readouterr().out)
     assert out == {"scraper": "events", "status": "partial", "exit_code": 0,
-                   "skip_reason": None, "message": "1 card failed", "recorded": True}
+                   "skip_reason": None, "message": "1 card failed", "recorded": True,
+                   "counts": {"inserted": 1, "updated": 2, "unchanged": 3, "skipped": 4,
+                              "failed": 1}}
 
 
 def test_origin_comes_from_env(recording, monkeypatch):

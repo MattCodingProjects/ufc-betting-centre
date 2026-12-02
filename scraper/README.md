@@ -86,16 +86,19 @@ missing table or a locked or read-only database only logs a warning. It never
 changes the exit code. `GET /api/status` and the navbar's LAST SYNC indicator
 read these rows. If Python cannot be started at all, or a script crashes or
 is killed before it records, the refresh route records a `failed` row for it
-instead.
+instead. When a script's result line says `"recorded": false` (its own insert
+failed), the refresh route records the row itself with that line's status,
+message and counts.
 
 The last line a script prints on stdout is one machine-readable line:
 
 ```
-UFC_RUN_RESULT {"scraper": "analyze", "status": "skipped", "exit_code": 0, "skip_reason": "ANTHROPIC_API_KEY not set", "message": "ANTHROPIC_API_KEY not set", "recorded": true}
+UFC_RUN_RESULT {"scraper": "analyze", "status": "skipped", "exit_code": 0, "skip_reason": "ANTHROPIC_API_KEY not set", "message": "ANTHROPIC_API_KEY not set", "recorded": true, "counts": {"inserted": 0, "updated": 0, "unchanged": 0, "skipped": 0, "failed": 0}}
 ```
 
 `skip_reason` is set only when the status is `skipped`; `recorded` says
-whether the `scraper_runs` row was written. The refresh route reads the last
+whether the `scraper_runs` row was written; `counts` carries the summary
+counters. The refresh route reads the last
 such line (`parseRunResult` in `src/lib/freshness.ts`) to show each step as
 success, partial or skipped (for example `SKIPPED · NO API KEY`) and leaves
 the line out of the error text it displays. Keep the prefix and field names
@@ -107,7 +110,7 @@ Two environment variables control recording:
   `UFC_RUN_RESULT` line is still printed, with `"recorded": false`).
   `tests/conftest.py` sets it to `0`, so pytest runs never write to
   `scraper_runs` unless a test opts in with a temporary database. The refresh route honours it for
-  the `failed` rows it writes itself.
+  the rows it writes itself.
 * `UFC_RUN_ORIGIN`: the `origin` stored with the row: `script` (the default,
   for runs started by hand), `refresh` (set by the refresh route) or `demo`
   (rows written by `seed_demo.py`). Any other value is stored as `script`.

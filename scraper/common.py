@@ -272,6 +272,14 @@ def print_run_result(stats, exit_code, recorded):
         "skip_reason": stats.skip_reason if stats.status == "skipped" else None,
         "message": stats.message,
         "recorded": recorded is not None,
+        # Lets the refresh route write the row itself when recorded is false.
+        "counts": {
+            "inserted": stats.inserted,
+            "updated": stats.updated,
+            "unchanged": stats.unchanged,
+            "skipped": stats.skipped,
+            "failed": stats.failed,
+        },
     }
     try:
         sys.stdout.flush()

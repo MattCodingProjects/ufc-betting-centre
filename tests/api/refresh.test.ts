@@ -125,6 +125,54 @@ describe("POST /api/refresh run status", () => {
   });
 });
 
+describe("POST /api/refresh unrecorded runs", () => {
+  it("records a row when a script reports recorded: false", async () => {
+    // Each script finished but could not insert its own row (locked DB).
+    const dir = process.env.UFC_TEST_TMPDIR!;
+    const file = path.join(dir, `unrecorded-python-${process.pid}.sh`);
+    fs.writeFileSync(
+      file,
+      `#!/bin/sh
+emit() { echo "UFC_RUN_RESULT {\\"scraper\\": \\"$1\\", \\"status\\": \\"$2\\", \\"exit_code\\": $3, \\"skip_reason\\": null, \\"message\\": \\"$4\\", \\"recorded\\": false, \\"counts\\": {\\"inserted\\": 1, \\"updated\\": 2, \\"unchanged\\": 3, \\"skipped\\": 4, \\"failed\\": 5}}"; }
+case "$1" in
+  scrape_events.py) emit events success 0 "" ;;
+  scrape_fighters.py) emit fighters partial 0 "2 failed" ;;
+  scrape_social.py) emit social success 0 "" ;;
+  scrape_critics.py) emit critics failed 1 "all sources down"; exit 1 ;;
+  analyze.py) emit analyze success 0 "" ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+    process.env.SCRAPER_PYTHON = file;
+    const before = refreshRows().length;
+    await runRefresh();
+    const rows = refreshRows().slice(before);
+    expect(rows.map((r) => [r.scraper, r.status])).toEqual([
+      ["events", "success"],
+      ["fighters", "partial"],
+      ["social", "success"],
+      ["critics", "failed"],
+      ["analyze", "success"],
+    ]);
+    expect(rows[1].message).toBe("2 failed");
+    expect(rows[3].message).toBe("all sources down");
+
+    const raw = openRawDb(dbFile());
+    try {
+      const counts = raw
+        .prepare(
+          `SELECT inserted, updated, unchanged, skipped, failed FROM scraper_runs
+           WHERE origin = 'refresh' AND scraper = 'fighters' ORDER BY id DESC LIMIT 1`
+        )
+        .get();
+      expect(counts).toEqual({ inserted: 1, updated: 2, unchanged: 3, skipped: 4, failed: 5 });
+    } finally {
+      raw.close();
+    }
+  });
+});
+
 describe("POST /api/refresh same-origin guard", () => {
   it("refuses cross-site requests (403) without running any step", async () => {
     // A script that would leave a marker file if any step ran.

@@ -252,6 +252,9 @@ export function skipLabel(reason: string | null | undefined): string | null {
 
 export const RUN_RESULT_PREFIX = "UFC_RUN_RESULT ";
 
+export const RUN_COUNT_FIELDS = ["inserted", "updated", "unchanged", "skipped", "failed"] as const;
+export type RunCounts = Record<(typeof RUN_COUNT_FIELDS)[number], number>;
+
 export interface RunResult {
   scraper: string;
   status: RunStatus;
@@ -259,6 +262,19 @@ export interface RunResult {
   skip_reason: string | null;
   message: string | null;
   recorded: boolean;
+  /** Row counts of the run, or null when the line has none (older scripts). */
+  counts: RunCounts | null;
+}
+
+function parseCounts(raw: unknown): RunCounts | null {
+  if (!raw || typeof raw !== "object") return null;
+  const counts = {} as RunCounts;
+  for (const field of RUN_COUNT_FIELDS) {
+    const value = (raw as Record<string, unknown>)[field];
+    if (!Number.isSafeInteger(value) || (value as number) < 0) return null;
+    counts[field] = value as number;
+  }
+  return counts;
 }
 
 /** Removes UFC_RUN_RESULT lines (machine-readable, noise in error text). */
@@ -293,6 +309,7 @@ export function parseRunResult(stdout: string | null | undefined): RunResult | n
         skip_reason: typeof raw.skip_reason === "string" ? raw.skip_reason : null,
         message: typeof raw.message === "string" ? raw.message : null,
         recorded: raw.recorded === true,
+        counts: parseCounts(raw.counts),
       };
     } catch {
       continue;
