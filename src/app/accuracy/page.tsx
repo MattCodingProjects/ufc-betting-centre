@@ -40,7 +40,7 @@ function StatTile({ label, value, note }: { label: string; value: string; note: 
 
 function GroupTable({ caption, groups }: { caption: string; groups: AccuracyGroup[] }) {
   return (
-    <div className="overflow-x-auto">
+    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto">
       <table className="w-full font-mono text-mono-data">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -142,7 +142,7 @@ function Report({ d }: { d: AccuracyDetail }) {
             OVERCONFIDENT.
           </p>
         </div>
-        <div className="overflow-x-auto">
+        <div role="region" aria-label="Calibration buckets" tabIndex={0} className="overflow-x-auto">
           <table className="w-full font-mono text-mono-data">
             <caption className="sr-only">Calibration buckets (table view of the chart)</caption>
             <thead>
@@ -178,7 +178,7 @@ function Report({ d }: { d: AccuracyDetail }) {
       </div>
 
       <SectionRule title="BASELINES" meta="SAME FIGHTS AS THE AI · LOWER BRIER IS BETTER" color="gray" />
-      <div className="overflow-x-auto">
+      <div role="region" aria-label="Baselines" tabIndex={0} className="overflow-x-auto">
         <table className="w-full font-mono text-mono-data">
           <caption className="sr-only">AI compared with simple baselines on the same fights</caption>
           <thead>
@@ -235,7 +235,7 @@ function Report({ d }: { d: AccuracyDetail }) {
       </p>
 
       <SectionRule title="BY EVENT" meta={`${d.byEvent.length} EVENTS`} color="gray" />
-      <div className="overflow-x-auto">
+      <div role="region" aria-label="Accuracy by event" tabIndex={0} className="overflow-x-auto">
         <table className="w-full font-mono text-mono-data">
           <caption className="sr-only">AI accuracy per event, most recent first</caption>
           <thead>

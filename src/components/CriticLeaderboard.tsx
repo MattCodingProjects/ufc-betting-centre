@@ -177,7 +177,7 @@ export default function CriticLeaderboard() {
         />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Critic leaderboard" tabIndex={0} className="overflow-x-auto">
             <table className="w-full border-collapse font-mono text-mono-data tabular-nums">
               <caption className="sr-only">
                 Critic leaderboard ranked by Wilson lower bound of hit rate
