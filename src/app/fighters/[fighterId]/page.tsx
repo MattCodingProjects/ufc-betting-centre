@@ -8,7 +8,8 @@ import SectionRule from "@/components/SectionRule";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
-import { formatEventDate, parseEventDate } from "@/lib/dates";
+import { formatEventDate } from "@/lib/dates";
+import { ageFromDob, formatMethod } from "@/lib/fighters";
 
 interface FighterData {
   id: number;
@@ -33,7 +34,7 @@ interface FighterData {
   photo_url: string | null;
 }
 
-type BoutResult = "W" | "L" | "PENDING";
+type BoutResult = "W" | "L" | "D" | "NC" | "PENDING";
 
 interface Bout {
   fight_id: number;
@@ -45,6 +46,9 @@ interface Bout {
   opponent_id: number;
   opponent_name: string;
   ai_pick_id: number | null;
+  result_method?: string | null;
+  result_round?: number | null;
+  result_time?: string | null;
   result: BoutResult;
 }
 
@@ -53,16 +57,14 @@ interface Streak {
   count: number;
 }
 
-function ageFrom(dob: string | null): number | null {
-  const born = parseEventDate(dob);
-  if (!born) return null;
-  const now = new Date();
-  let age = now.getFullYear() - born.getFullYear();
-  const beforeBirthday =
-    now.getMonth() < born.getMonth() ||
-    (now.getMonth() === born.getMonth() && now.getDate() < born.getDate());
-  if (beforeBirthday) age -= 1;
-  return age >= 0 ? age : null;
+/** "SUB · R3 4:25", or null when no result details are stored. */
+function resultDetail(bout: Bout): string | null {
+  const method = formatMethod(bout.result_method);
+  const round = bout.result_round
+    ? `R${bout.result_round}${bout.result_time ? ` ${bout.result_time}` : ""}`
+    : null;
+  const parts = [method, round].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function StatTile({
@@ -99,6 +101,14 @@ function ResultChip({ result, index }: { result: BoutResult | null; index: numbe
       </span>
     );
   }
+  if (result === "D" || result === "NC") {
+    return (
+      <span className="h-8 min-w-8 px-1 flex items-center justify-center border border-ufc-gold text-ufc-gold font-mono text-label-sm">
+        {result}
+        <span className="sr-only">{result === "D" ? " draw" : " no contest"}</span>
+      </span>
+    );
+  }
   if (result === "PENDING") {
     return (
       <span className="h-8 px-1 flex items-center justify-center border border-ufc-border font-mono text-label-sm text-ufc-gray-2">
@@ -126,6 +136,9 @@ function AiMarker({ bout, fighterId, upcoming }: { bout: Bout; fighterId: number
   }
   if (bout.result === "PENDING") {
     return <span className="text-ufc-gray-2">AI TBD</span>;
+  }
+  if (bout.result === "D" || bout.result === "NC") {
+    return <span className="text-ufc-gray-2">AI VOID</span>;
   }
   const correct = bout.ai_pick_id === bout.winner_id;
   return correct ? (
@@ -176,6 +189,12 @@ function BoutRow({
           </Link>
           {bout.weight_class && <> · {bout.weight_class}</>}
         </div>
+        {!upcoming && resultDetail(bout) && (
+          <div className="font-mono text-label-sm text-ufc-gray-1 mt-1">
+            <span className="sr-only">Result: </span>
+            {resultDetail(bout)}
+          </div>
+        )}
       </div>
       <div className="col-start-2 row-start-2 sm:col-start-auto sm:row-start-auto font-mono text-label-md text-ufc-gray-2 sm:text-right leading-tight sm:whitespace-nowrap">
         {formatEventDate(bout.date, { year: !upcoming })}
@@ -289,7 +308,7 @@ export default function FighterProfilePage() {
   const division = [fighter.weight_class, fighter.stance ? `${fighter.stance} stance` : null]
     .filter(Boolean)
     .join(" · ");
-  const age = ageFrom(fighter.dob);
+  const age = ageFromDob(fighter.dob);
 
   return (
     <div>
@@ -322,7 +341,7 @@ export default function FighterProfilePage() {
             </div>
           )}
         </div>
-        <div className="col-span-2 sm:col-span-1 flex items-end gap-4 sm:flex-col sm:items-end sm:gap-2 sm:text-right">
+        <div className="col-span-2 sm:col-span-1 flex flex-wrap items-end gap-4 sm:flex-col sm:items-end sm:gap-2 sm:text-right">
           <div>
             <div className="font-mono text-label-sm text-ufc-gray-2">RECORD W-L-D</div>
             <div className="font-display text-display-md text-white tabular-nums mt-1">{record}</div>
@@ -341,6 +360,12 @@ export default function FighterProfilePage() {
               {streak.count}
             </div>
           )}
+          <Link
+            href={`/fighters/compare?a=${fighter.id}`}
+            className="font-mono text-label-md uppercase border border-white text-white px-3 py-1 hover:text-ufc-red hover:border-ufc-red transition-colors duration-fast ease-mech"
+          >
+            Compare<span className="sr-only"> {fighter.name} with another fighter</span>
+          </Link>
         </div>
       </div>
 
