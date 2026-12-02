@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState, type ReactNode } from "react";
+import PageTitle from "@/components/PageTitle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import FighterPhoto from "@/components/FighterPhoto";
@@ -110,6 +111,7 @@ function TileSkeleton() {
 function PageHeader({ scope }: { scope: Scope }) {
   return (
     <div className="flex justify-between items-end gap-4 border-b border-ufc-border pb-3 mb-6">
+      <PageTitle title="Fighters" />
       <div>
         <div className="font-mono text-label-sm text-ufc-gray-2">
           [ ROSTER ]

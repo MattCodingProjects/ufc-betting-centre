@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import PageTitle from "@/components/PageTitle";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import FighterPhoto from "@/components/FighterPhoto";
@@ -270,6 +271,7 @@ export default function FighterProfilePage() {
   if (loading) {
     return (
       <div className="flex flex-col gap-8">
+        <PageTitle title="Fighter" />
         <Skeleton kind="card" count={1} />
         <Skeleton kind="row" count={6} />
       </div>
@@ -278,29 +280,35 @@ export default function FighterProfilePage() {
 
   if (notFound) {
     return (
-      <EmptyState
-        label="NO FIGHTER"
-        title="That fighter isn't in the database"
-        body="They may need to be scraped, or the URL is wrong."
-        cta={
-          <Link
-            href="/fighters"
-            className="font-mono text-label-md uppercase border border-white text-white px-4 py-2 hover:text-ufc-red hover:border-ufc-red transition-colors duration-fast ease-mech"
-          >
-            ← Fighters
-          </Link>
-        }
-      />
+      <>
+        <PageTitle title="Fighter not found" />
+        <EmptyState
+          label="NO FIGHTER"
+          title="That fighter isn't in the database"
+          body="They may need to be scraped, or the URL is wrong."
+          cta={
+            <Link
+              href="/fighters"
+              className="font-mono text-label-md uppercase border border-white text-white px-4 py-2 hover:text-ufc-red hover:border-ufc-red transition-colors duration-fast ease-mech"
+            >
+              ← Fighters
+            </Link>
+          }
+        />
+      </>
     );
   }
 
   if (error || !fighter) {
     return (
-      <ErrorState
-        title="Couldn't load fighter"
-        body="The fighter API returned an error."
-        retry={refetch}
-      />
+      <>
+        <PageTitle title="Fighter" />
+        <ErrorState
+          title="Couldn't load fighter"
+          body="The fighter API returned an error."
+          retry={refetch}
+        />
+      </>
     );
   }
 
@@ -312,6 +320,7 @@ export default function FighterProfilePage() {
 
   return (
     <div>
+      <PageTitle title={fighter.name} />
       <Link
         href="/fighters"
         className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"

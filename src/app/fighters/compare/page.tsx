@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useId, useState, type ReactNode } from "react";
+import PageTitle from "@/components/PageTitle";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import FighterHead2Head from "@/components/FighterHead2Head";
@@ -436,6 +437,7 @@ function CompareView() {
 
   return (
     <div>
+      <PageTitle title={nameA && nameB ? `Compare: ${nameA} vs ${nameB}` : "Compare"} />
       <Link
         href="/fighters"
         className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"
@@ -485,6 +487,7 @@ export default function ComparePage() {
     <Suspense
       fallback={
         <div className="flex flex-col gap-8">
+          <PageTitle title="Compare" />
           <Skeleton kind="card" count={1} />
           <Skeleton kind="row" count={6} />
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import PageTitle from "@/components/PageTitle";
 import { useSearchParams } from "next/navigation";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -84,6 +85,7 @@ const TABS: { id: View; label: string }[] = [
 function PageHeader() {
   return (
     <div className="flex justify-between items-end border-b border-ufc-border pb-3.5 mb-6">
+      <PageTitle title="Critics" />
       <div>
         <div className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
           [ CONSENSUS ]

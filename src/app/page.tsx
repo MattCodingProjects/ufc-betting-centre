@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PageTitle from "@/components/PageTitle";
 import Link from "next/link";
 import EventHero from "@/components/EventHero";
 import EventRow from "@/components/EventRow";
@@ -319,6 +320,7 @@ export default function EventsPage() {
 
   return (
     <div>
+      <PageTitle title="Upcoming events" />
       {/* Page header */}
       <div className="flex justify-between items-end border-b border-ufc-border pb-3 mb-6">
         <div>

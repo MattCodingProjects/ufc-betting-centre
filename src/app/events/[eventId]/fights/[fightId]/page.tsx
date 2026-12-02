@@ -14,6 +14,7 @@ import SectionRule from "@/components/SectionRule";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
+import PageTitle from "@/components/PageTitle";
 import type {
   Fight,
   Fighter,
@@ -109,6 +110,7 @@ export default function FightDetailPage() {
   if (loading) {
     return (
       <div className="space-y-6">
+        <PageTitle title="Fight" />
         <Skeleton kind="card" count={1} />
         <Skeleton kind="row" count={8} />
       </div>
@@ -117,21 +119,27 @@ export default function FightDetailPage() {
 
   if (error) {
     return (
-      <ErrorState
-        title="Couldn't load fight"
-        body="The fight API returned an error."
-        retry={load}
-      />
+      <>
+        <PageTitle title="Fight" />
+        <ErrorState
+          title="Couldn't load fight"
+          body="The fight API returned an error."
+          retry={load}
+        />
+      </>
     );
   }
 
   if (!data || data.error) {
     return (
-      <EmptyState
-        label="NO FIGHT"
-        title="That fight isn't in the database"
-        body="It may not have been scraped yet, or the ID is wrong."
-      />
+      <>
+        <PageTitle title="Fight not found" />
+        <EmptyState
+          label="NO FIGHT"
+          title="That fight isn't in the database"
+          body="It may not have been scraped yet, or the ID is wrong."
+        />
+      </>
     );
   }
 
@@ -191,6 +199,7 @@ export default function FightDetailPage() {
 
   return (
     <div>
+      <PageTitle title={`${fighterA.name} vs ${fighterB.name}`} />
       <div className="font-mono text-label-sm text-ufc-gray-2 mb-4">
         <Link
           href={`/events/${eventId}`}

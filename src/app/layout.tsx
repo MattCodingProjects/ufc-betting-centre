@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Anton, JetBrains_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
+import { SITE_NAME } from "@/lib/pageTitle";
 
 const anton = Anton({
   weight: "400",
@@ -22,7 +23,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "UFC Betting Centre",
+  title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
   description: "UFC fight analysis and betting recommendations",
 };
 

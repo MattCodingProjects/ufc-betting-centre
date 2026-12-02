@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import PageTitle from "@/components/PageTitle";
 import Link from "next/link";
 import EventRow from "@/components/EventRow";
 import SectionRule from "@/components/SectionRule";
@@ -150,6 +151,7 @@ export default function EventArchivePage() {
 
   const header = (
     <>
+      <PageTitle title="Past events" />
       <Link
         href="/"
         className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import PageTitle from "@/components/PageTitle";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import FightRow from "@/components/FightRow";
@@ -178,6 +179,7 @@ export default function FightCardPage() {
   if (loading) {
     return (
       <div className="space-y-6">
+        <PageTitle title="Event" />
         <Skeleton kind="card" count={1} />
         <Skeleton kind="row" count={5} />
       </div>
@@ -186,21 +188,27 @@ export default function FightCardPage() {
 
   if (error) {
     return (
-      <ErrorState
-        title="Couldn't load event"
-        body="The event API returned an error."
-        retry={refetch}
-      />
+      <>
+        <PageTitle title="Event" />
+        <ErrorState
+          title="Couldn't load event"
+          body="The event API returned an error."
+          retry={refetch}
+        />
+      </>
     );
   }
 
   if (!event) {
     return (
-      <EmptyState
-        label="NO EVENT"
-        title="That event isn't in the database"
-        body="It may not have been scraped yet, or the ID is wrong."
-      />
+      <>
+        <PageTitle title="Event not found" />
+        <EmptyState
+          label="NO EVENT"
+          title="That event isn't in the database"
+          body="It may not have been scraped yet, or the ID is wrong."
+        />
+      </>
     );
   }
 
@@ -236,6 +244,7 @@ export default function FightCardPage() {
 
   return (
     <div>
+      <PageTitle title={event.name} />
       <Link
         href={isPast ? "/events" : "/"}
         className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] hover:text-white transition-colors duration-fast ease-mech"
