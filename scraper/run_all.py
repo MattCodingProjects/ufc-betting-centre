@@ -231,7 +231,9 @@ def _clip(text, width):
     return text if len(text) <= width else text[: width - 3] + "..."
 
 
-def print_summary(results, total_seconds):
+def print_summary(results, total_seconds, interrupted=False):
+    """The summary table, then one verdict line. `results` may be empty (an
+    interrupt during the first step), which prints no table."""
     _say()
     _say("Summary")
     header = ("STEP", "STATUS", "EXIT", "TIME", "MESSAGE")
@@ -240,14 +242,19 @@ def print_summary(results, total_seconds):
          f"{r['seconds']:.1f}s", _clip((r["message"] or "").replace("\n", " "), 80))
         for r in results
     ]
-    widths = [max(len(h), *(len(row[i]) for row in rows)) for i, h in enumerate(header)]
-    for row in (header, *rows):
-        _say("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+    if rows:
+        widths = [max(len(row[i]) for row in (header, *rows)) for i in range(len(header))]
+        for row in (header, *rows):
+            _say("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+    else:
+        _say("no step finished")
     failed = [r["key"] for r in results if r["status"] == "failed"]
     partial = [r["key"] for r in results if r["status"] == "partial"]
     skipped = [r["key"] for r in results if r["status"] == "skipped"]
     _say()
-    if failed:
+    if interrupted:
+        _say(f"INTERRUPTED after {len(results)} finished step(s) ({total_seconds:.1f}s)")
+    elif failed:
         _say(f"FAILED: {', '.join(failed)} ({total_seconds:.1f}s)")
     elif partial:
         _say(f"DONE WITH WARNINGS: partial data from {', '.join(partial)} ({total_seconds:.1f}s)")
@@ -364,7 +371,7 @@ def main(argv=None):
             _say(f"Step {i}/{len(selected)}: {step['key']} {result['status']}")
     except KeyboardInterrupt:
         _say("interrupted, stopping.")
-        print_summary(results, time.time() - started)
+        print_summary(results, time.time() - started, interrupted=True)
         return EXIT_INTERRUPTED
     finally:
         lock.release()

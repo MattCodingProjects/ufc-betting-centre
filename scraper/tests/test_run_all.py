@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -40,6 +41,11 @@ if behaviour == "crash":
     print("Traceback: boom", file=sys.stderr)
     sys.exit(1)
 if behaviour == "silent":
+    sys.exit(0)
+if behaviour == "hang":
+    import time
+    print("hanging", flush=True)
+    time.sleep(60)
     sys.exit(0)
 status, code = behaviour
 print("UFC_RUN_RESULT " + json.dumps({{
@@ -188,6 +194,48 @@ def test_stale_lock_is_broken(steps_dir, tmp_path):
     assert proc.returncode == 0, proc.stdout
     assert ran(d) == ["events"]
     assert not os.path.exists(lock_file(db_path))
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTERM") or os.name == "nt", reason="POSIX signals")
+def test_sigterm_during_the_first_step_exits_130_and_releases_the_lock(steps_dir, tmp_path):
+    first = KEYS[0]
+    d = steps_dir(**{first: "hang"})
+    db_path = tmp_path / "x.db"
+    proc = subprocess.Popen(
+        [sys.executable, RUN_ALL, "--steps-dir", str(d)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        env=dict(os.environ, UFC_DB_PATH=str(db_path)),
+    )
+    out = []
+    try:
+        deadline = time.time() + 30
+        for line in proc.stdout:
+            out.append(line)
+            if f"[{first}] hanging" in line or time.time() > deadline:
+                break
+        assert any(f"[{first}] hanging" in l for l in out), "".join(out)
+        assert os.path.exists(lock_file(db_path))
+        proc.send_signal(signal.SIGTERM)
+        rest, _ = proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    text = "".join(out) + rest
+    assert proc.returncode == 130, text
+    assert "Traceback" not in text
+    assert "[run_all] interrupted, stopping." in text
+    assert "[run_all] no step finished" in text
+    assert "[run_all] INTERRUPTED after 0 finished step(s)" in text
+    assert ran(d) == [first]
+    assert not os.path.exists(lock_file(db_path))
+
+
+def test_summary_without_results_prints_no_table(capsys):
+    run_all.print_summary([], 0.0, interrupted=True)
+    out = capsys.readouterr().out
+    assert "no step finished" in out
+    assert "INTERRUPTED" in out
 
 
 def test_relative_db_path_is_made_absolute_for_the_steps(steps_dir, tmp_path):
