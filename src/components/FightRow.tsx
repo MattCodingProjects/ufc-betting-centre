@@ -89,7 +89,7 @@ export default function FightRow({
     <Link href={`/events/${eventId}/fights/${id}`} className="block">
       <div className="border-2 border-white bg-ufc-dark mb-2.5 transition-colors duration-fast ease-mech hover:border-ufc-red cursor-pointer">
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-stretch">
-          <div className="p-5 sm:border-r-2 border-ufc-border-soft grid grid-cols-[1fr_auto] gap-4 items-end">
+          <div className="p-5 sm:border-r-2 border-ufc-border-soft grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-end">
             <div>
               <div className="font-mono text-label-sm text-ufc-gray-2">
                 {contextLabel
@@ -127,7 +127,7 @@ export default function FightRow({
           <div className="flex items-center justify-center px-3.5 py-2 sm:py-0 bg-ufc-darker">
             <div className="text-ufc-red font-display text-2xl">VS</div>
           </div>
-          <div className="p-5 grid grid-cols-[auto_1fr] gap-4 items-end">
+          <div className="p-5 grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4 items-end">
             <div className="hidden md:block md:w-[100px] md:h-[120px] lg:w-[160px] lg:h-[180px] self-end overflow-hidden">
               <FighterPhoto
                 src={fighterBPhoto}
