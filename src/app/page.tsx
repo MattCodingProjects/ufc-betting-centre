@@ -211,6 +211,8 @@ export default function EventsPage() {
   }
 
   async function handleRefresh() {
+    // aria-disabled (not disabled) while running, so focus stays on the button.
+    if (progress.status === "running") return;
     cancelProgressReset();
     setProgress({ ...IDLE_PROGRESS, status: "running" });
 
@@ -350,9 +352,10 @@ export default function EventsPage() {
           </h1>
         </div>
         <button
+          type="button"
           onClick={handleRefresh}
-          disabled={isRunning}
-          className="bg-ufc-red-deep text-white px-4 py-3 font-mono text-label-sm font-bold disabled:opacity-50 hover:bg-red-800 transition-colors duration-fast ease-mech"
+          aria-disabled={isRunning}
+          className="bg-ufc-red-deep text-white px-4 py-3 font-mono text-label-sm font-bold aria-disabled:opacity-50 aria-disabled:cursor-wait hover:bg-red-800 aria-disabled:hover:bg-ufc-red-deep transition-colors duration-fast ease-mech"
         >
           {isRunning ? "REFRESHING..." : "REFRESH DATA →"}
         </button>

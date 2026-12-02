@@ -103,6 +103,10 @@ export default function EventArchivePage() {
   const [moreError, setMoreError] = useState(false);
   // Ignores responses from superseded requests (reload while loading more).
   const requestToken = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  // First row of the last page loaded, focused once it renders when the
+  // LOAD MORE button goes away (otherwise focus stays on the button).
+  const [focusEventId, setFocusEventId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const token = ++requestToken.current;
@@ -123,24 +127,36 @@ export default function EventArchivePage() {
   }, []);
 
   async function loadMore() {
+    // aria-disabled (not disabled) while loading, so focus stays on the button.
+    if (loadingMore) return;
     const token = ++requestToken.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
       const page = await fetchPage(events.length);
       if (token !== requestToken.current) return;
+      const seen = new Set(events.map((e) => e.id));
+      const added = page.events.filter((e) => !seen.has(e.id));
       setEvents((prev) => {
-        const seen = new Set(prev.map((e) => e.id));
-        return [...prev, ...page.events.filter((e) => !seen.has(e.id))];
+        const known = new Set(prev.map((e) => e.id));
+        return [...prev, ...page.events.filter((e) => !known.has(e.id))];
       });
       setTotal(page.total);
       setHasMore(page.hasMore);
+      if (!page.hasMore && added.length > 0) setFocusEventId(added[0].id);
     } catch {
       if (token === requestToken.current) setMoreError(true);
     } finally {
       if (token === requestToken.current) setLoadingMore(false);
     }
   }
+
+  useEffect(() => {
+    if (focusEventId === null) return;
+    listRef.current
+      ?.querySelector<HTMLAnchorElement>(`a[href="/events/${focusEventId}"]`)
+      ?.focus();
+  }, [focusEventId]);
 
   useEffect(() => {
     // Data fetch on mount. The synchronous setLoading(true)/setError(false)
@@ -218,7 +234,7 @@ export default function EventArchivePage() {
   const rowIndex = new Map(events.map((e, i) => [e.id, i + 1]));
 
   return (
-    <div>
+    <div ref={listRef}>
       {header}
 
       {groups.map((g) => (
@@ -253,8 +269,8 @@ export default function EventArchivePage() {
           <button
             type="button"
             onClick={loadMore}
-            disabled={loadingMore}
-            className="font-display text-display-sm text-white border-2 border-white px-6 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red hover:text-ufc-red disabled:opacity-50 disabled:cursor-wait"
+            aria-disabled={loadingMore}
+            className="font-display text-display-sm text-white border-2 border-white px-6 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red hover:text-ufc-red aria-disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:hover:border-white aria-disabled:hover:text-white"
           >
             {loadingMore ? "LOADING..." : "LOAD MORE"}
           </button>
