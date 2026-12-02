@@ -178,7 +178,7 @@ export default function CriticsHubPage() {
 
       {loading ? (
         <div className="py-8">
-          <Skeleton kind="row" count={5} />
+          <Skeleton kind="card" count={3} />
         </div>
       ) : error === "events" ? (
         <ErrorState
