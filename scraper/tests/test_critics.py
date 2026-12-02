@@ -394,3 +394,30 @@ def test_prices_without_positive_roi_picks_still_snapshot(db, fixture_text):
     assert not any(k.startswith("BetMMA:") for k in _by_source(db))
     assert [(s[0], s[5]) for s in _snapshots(db)] == [
         ("Aldric Ashcombe", 1.80), ("Mateusz Rębecki", 2.50)]
+
+
+def test_junkie_article_url_found_in_ddg_redirect_links():
+    """DuckDuckGo HTML wraps results as /l/?uddg=<percent-encoded URL>."""
+    from urllib.parse import quote
+
+    target = (
+        "https://mmajunkie.usatoday.com/story/sports/ufc/2026/12/10/"
+        "ufc-demo-championship-3-predictions-picks-odds"
+    )
+    html = (
+        '<a class="result__a" href="//duckduckgo.com/l/?uddg='
+        + quote(target, safe="")
+        + '&amp;rut=abc123">UFC picks</a>'
+    )
+    assert sc.pick_junkie_article_url(html, "2026-12-12") == target
+
+
+def test_junkie_article_url_dedupes_plain_and_redirect_links():
+    target = (
+        "https://mmajunkie.usatoday.com/story/sports/ufc/2026/12/10/"
+        "ufc-demo-championship-3-predictions-picks"
+    )
+    from urllib.parse import quote
+
+    html = f'<a href="{target}">x</a><a href="/l/?uddg={quote(target, safe="")}">y</a>'
+    assert sc.pick_junkie_article_url(html, "2026-12-12") == target

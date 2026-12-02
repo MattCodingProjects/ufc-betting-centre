@@ -24,6 +24,7 @@ import re
 import statistics
 import sys
 from datetime import datetime
+from urllib.parse import unquote
 
 from bs4 import BeautifulSoup
 
@@ -343,6 +344,7 @@ JUNKIE_URL_RE = re.compile(
     r"https?://mmajunkie\.usatoday\.com/story/sports/ufc/\d{4}/\d{2}/\d{2}/"
     r"[^\"<>\s&]+predictions-picks[^\"<>\s&]*"
 )
+UDDG_RE = re.compile(r"[?&]uddg=([^&\"'<>\s]+)")
 NAME_CHARS = r"A-Za-zÀ-ÿ.\-' "
 
 
@@ -356,13 +358,25 @@ def _url_date(u: str):
         return None
 
 
+def junkie_article_urls(search_html: str) -> list:
+    """All MMA Junkie picks article URLs on a DuckDuckGo results page, in order.
+
+    DuckDuckGo's HTML results usually wrap each link as
+    /l/?uddg=<percent-encoded target>; those are decoded so the pattern sees
+    them. Duplicates are dropped.
+    """
+    html = search_html or ""
+    decoded = " ".join(unquote(m) for m in UDDG_RE.findall(html))
+    return list(dict.fromkeys(JUNKIE_URL_RE.findall(html + " " + decoded)))
+
+
 def pick_junkie_article_url(search_html: str, event_date: str):
     """Pick the staff-picks article URL from DuckDuckGo HTML results.
 
     Prefers the article dated closest to the event, from 21 days before to
     1 day after it; falls back to the first match. Returns None if none.
     """
-    full_urls = JUNKIE_URL_RE.findall(search_html or "")
+    full_urls = junkie_article_urls(search_html)
     if not full_urls:
         return None
     try:

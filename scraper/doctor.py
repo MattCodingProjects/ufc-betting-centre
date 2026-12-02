@@ -370,14 +370,14 @@ def eval_ddg(html, event_date=""):
     html = html or ""
     soup = BeautifulSoup(html, "html.parser")
     results = soup.select("a.result__a")
-    urls = sc.JUNKIE_URL_RE.findall(html)
+    urls = sc.junkie_article_urls(html)
     picked = sc.pick_junkie_article_url(html, event_date)
     mentions = unquote(html).count("mmajunkie.usatoday.com")
     if urls:
         status, note = PASS, ""
     elif mentions:
         status, note = FAIL, ("mmajunkie links are on the page but not as plain https:// URLs "
-                              "(redirect-encoded?); JUNKIE_URL_RE cannot see them")
+                              "(unusual encoding?); junkie_article_urls cannot see them")
     elif results:
         status, note = WARN, "results but no predictions-picks article (not published yet?)"
     else:

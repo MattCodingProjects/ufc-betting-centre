@@ -190,13 +190,14 @@ def test_check_client_is_short_and_does_not_retry():
     assert client.delay == config.SCRAPE_DELAY
 
 
-def test_ddg_redirect_encoded_links_fail_with_a_hint():
+def test_ddg_redirect_encoded_links_are_decoded():
     html = ('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmmajunkie.usatoday.com'
             '%2Fstory%2Fsports%2Fufc%2F2029%2F12%2F28%2Fufc-999-predictions-picks">x</a>')
     checks, info = doctor.eval_ddg(html, "2030-01-01")
     urls = next(c for c in checks if c.name == "picks article URLs")
-    assert urls.status == doctor.FAIL and "redirect-encoded" in urls.note
-    assert info["url"] is None
+    assert urls.status == doctor.PASS
+    assert info["url"] == ("https://mmajunkie.usatoday.com/story/sports/ufc/"
+                           "2029/12/28/ufc-999-predictions-picks")
 
 
 def test_reddit_html_instead_of_json_fails():
