@@ -13,7 +13,8 @@ pair and the fight's recommended_bets are replaced in one transaction only
 after a valid answer arrives, so a failed call keeps the previous analysis.
 
 Environment:
-  ANTHROPIC_API_KEY      required (the step is skipped without credentials)
+  ANTHROPIC_API_KEY      required (without credentials, or with no fights, the run
+                         is recorded as 'skipped' and still exits 0)
   UFC_AI_MODEL           model id, default claude-opus-5-5
   UFC_AI_EFFORT          low | medium | high | xhigh | max, default medium
   UFC_AI_CONCURRENCY     parallel requests, default 3
@@ -105,6 +106,12 @@ JOIN fighters fb ON f.fighter_b_id = fb.id
 WHERE f.event_id = ({NEXT_EVENT_SQL})
 ORDER BY f.bout_order DESC, f.id ASC
 """
+
+
+# RunStats.skip_reason values (stored in scraper_runs.message; the refresh
+# panel shows "SKIPPED · NO API KEY" / "SKIPPED · NO FIGHTS").
+SKIP_NO_API_KEY = "ANTHROPIC_API_KEY not set"
+SKIP_NO_FIGHTS = "no fights for the next event"
 
 
 class AnalysisError(Exception):
@@ -352,6 +359,7 @@ async def generate_predictions(db=None, client=None, deadline=None):
     if own_client:
         if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
             log.warning("ANTHROPIC_API_KEY not set. Skipping AI analysis.")
+            stats.skip_reason = SKIP_NO_API_KEY
             return stats
         from anthropic import AsyncAnthropic
 
@@ -361,6 +369,10 @@ async def generate_predictions(db=None, client=None, deadline=None):
     db = db or get_db()
     try:
         fights = db.execute(FIGHTS_SQL).fetchall()
+        if not fights:
+            log.warning("No fights found for the next event. Skipping AI analysis.")
+            stats.skip_reason = SKIP_NO_FIGHTS
+            return stats
         log.info(
             "Generating AI analysis for %d fights (model=%s, effort=%s, concurrency=%d)",
             len(fights), MODEL, EFFORT, CONCURRENCY,

@@ -16,6 +16,10 @@ if str(SCRAPER_DIR) not in sys.path:
 
 # Never let a test touch database/ufc.db, sleep, or retry for long.
 os.environ.setdefault("SCRAPE_DELAY", "0")
+# RunStats.finish() records runs in scraper_runs; never from tests unless a
+# test opts in (monkeypatch.setenv("UFC_RECORD_RUNS", "1") with a temp DB).
+os.environ["UFC_RECORD_RUNS"] = "0"
+os.environ.pop("UFC_RUN_ORIGIN", None)
 
 from common import get_db  # noqa: E402
 from http_client import FetchError  # noqa: E402
