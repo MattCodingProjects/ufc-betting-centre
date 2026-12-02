@@ -262,8 +262,8 @@ export default function ParlayPage() {
       </div>
 
       {/* Combined probability hero */}
-      <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-[1.4fr_1fr]">
-        <div className="p-6 border-r-2 border-ufc-border-soft">
+      <div className="border-2 border-white bg-ufc-dark mb-6 grid grid-cols-1 sm:grid-cols-[1.4fr_1fr]">
+        <div className="p-6 border-b-2 sm:border-b-0 sm:border-r-2 border-ufc-border-soft">
           <div className="text-label-sm font-mono text-ufc-gold">
             COMBINED PROBABILITY
           </div>
@@ -327,14 +327,14 @@ export default function ParlayPage() {
             body="Run the analysis pipeline to populate parlay options."
           />
         ) : (
-          <div className="grid grid-cols-[1.5fr_1.5fr_auto] gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1.5fr_auto] gap-2.5">
             <select
               value={selectedFightId ?? ""}
               onChange={(e) => {
                 setSelectedFightId(e.target.value ? Number(e.target.value) : null);
                 setSelectedMarketId(null);
               }}
-              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
+              className="min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red"
             >
               <option value="">SELECT FIGHT...</option>
               {options.map((o) => (
@@ -348,7 +348,7 @@ export default function ParlayPage() {
               value={selectedMarketId ?? ""}
               onChange={(e) => setSelectedMarketId(e.target.value || null)}
               disabled={!selectedFight}
-              className="bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
+              className="min-w-0 bg-ufc-darker border border-ufc-border text-white font-mono text-body-sm px-3 py-2.5 focus:border-ufc-red disabled:opacity-50"
             >
               <option value="">
                 {selectedFight ? "SELECT MARKET..." : "PICK FIGHT FIRST"}
@@ -396,7 +396,7 @@ export default function ParlayPage() {
           return (
             <div
               key={leg.legId}
-              className={`border bg-ufc-dark mb-1.5 px-5 py-4 grid grid-cols-[auto_1fr_auto_auto_auto_auto] items-center gap-5 transition-colors ${STATUS_BORDER_CLASS[status]}`}
+              className={`border bg-ufc-dark mb-1.5 px-4 sm:px-5 py-4 grid grid-cols-[auto_1fr_auto_auto_auto_auto] items-center gap-3 sm:gap-5 transition-colors ${STATUS_BORDER_CLASS[status]}`}
             >
               <span className="text-label-sm font-mono text-ufc-gray-2">
                 {String(i + 1).padStart(2, "0")}
@@ -412,7 +412,7 @@ export default function ParlayPage() {
                   {leg.eventName.toUpperCase()}
                 </div>
               </div>
-              <span className="text-label-sm font-mono text-ufc-gray-2">
+              <span className="hidden sm:inline text-label-sm font-mono text-ufc-gray-2">
                 {leg.category}
               </span>
               {badge ? (
