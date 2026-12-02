@@ -9,6 +9,17 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { formatEventDate } from "@/lib/dates";
+import {
+  DEFAULT_FILTERS,
+  MAX_QUERY,
+  SORT_LABELS,
+  apiQuery,
+  filtersFrom,
+  pageQuery,
+  type Filters,
+  type Scope,
+  type Sort,
+} from "@/lib/fighterFilters";
 
 interface FighterCard {
   id: number;
@@ -44,54 +55,7 @@ interface SearchResult {
   weight_classes: { name: string; count: number }[];
 }
 
-type Scope = "upcoming" | "all";
-type Sort = "name" | "record" | "winpct" | "recent";
-
-interface Filters {
-  q: string;
-  weightClass: string;
-  scope: Scope;
-  sort: Sort;
-}
-
-const SORT_LABELS: Record<Sort, string> = {
-  name: "NAME A-Z",
-  record: "MOST WINS",
-  winpct: "WIN %",
-  recent: "LAST FOUGHT",
-};
-const DEFAULT_FILTERS: Filters = { q: "", weightClass: "", scope: "upcoming", sort: "name" };
 const DEBOUNCE_MS = 250;
-const SEARCH_LIMIT = 200;
-const MAX_QUERY = 100;
-const MAX_WEIGHT_CLASS = 60;
-
-function filtersFrom(params: { get(name: string): string | null }): Filters {
-  const sort = params.get("sort");
-  return {
-    q: (params.get("q") ?? "").trim().slice(0, MAX_QUERY),
-    weightClass: (params.get("weightClass") ?? "").trim().slice(0, MAX_WEIGHT_CLASS),
-    scope: params.get("scope") === "all" ? "all" : "upcoming",
-    sort: sort && sort in SORT_LABELS ? (sort as Sort) : "name",
-  };
-}
-
-/** Query string for the page URL; defaults are left out. */
-function pageQuery(f: Filters): string {
-  const p = new URLSearchParams();
-  if (f.q) p.set("q", f.q);
-  if (f.weightClass) p.set("weightClass", f.weightClass);
-  if (f.scope !== DEFAULT_FILTERS.scope) p.set("scope", f.scope);
-  if (f.sort !== DEFAULT_FILTERS.sort) p.set("sort", f.sort);
-  return p.toString();
-}
-
-function apiQuery(f: Filters): string {
-  const p = new URLSearchParams({ scope: f.scope, sort: f.sort, limit: String(SEARCH_LIMIT) });
-  if (f.q) p.set("q", f.q);
-  if (f.weightClass) p.set("weightClass", f.weightClass);
-  return p.toString();
-}
 
 /**
  * Writes the filters to the address bar without a navigation. Next.js syncs
