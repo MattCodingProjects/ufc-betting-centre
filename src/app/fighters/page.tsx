@@ -81,7 +81,7 @@ function FighterTile({ f, meta }: { f: FighterCard; meta?: string | null }) {
       className="fighter-tile group relative flex flex-col border border-ufc-border-soft bg-ufc-dark hover:border-ufc-red hover:z-10 hover:scale-[1.06] motion-reduce:hover:scale-100 hover:shadow-[0_12px_30px_rgba(0,0,0,0.6)] transition-all duration-fast ease-out-mech"
     >
       <div className="aspect-[3/4] overflow-hidden bg-ufc-darker">
-        <FighterPhoto src={f.photo_url} alt={f.name} />
+        <FighterPhoto src={f.photo_url} alt="" />
       </div>
       <div className="px-3 py-2 border-t border-ufc-border-soft">
         <p className="font-display text-display-sm text-white uppercase group-hover:text-ufc-red transition-colors duration-fast ease-mech line-clamp-2">
@@ -445,7 +445,9 @@ function FightersBrowser() {
                 }`}
               >
                 {c.name}
+                <span className="sr-only">,</span>
                 <span className={`ml-1 tabular-nums ${on ? "text-white" : "text-ufc-gray-2"}`}>{c.count}</span>
+                <span className="sr-only"> {c.count === 1 ? "fighter" : "fighters"}</span>
               </button>
             );
           })}

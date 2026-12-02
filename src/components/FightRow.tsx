@@ -297,7 +297,7 @@ export default function FightRow({
             <div className="hidden md:block md:w-[100px] md:h-[120px] lg:w-[160px] lg:h-[180px] self-end overflow-hidden">
               <FighterPhoto
                 src={fighterAPhoto}
-                alt={fighterAName}
+                alt=""
                 inColor={hasResult ? aWon : aFavored === true}
                 className="w-full h-full object-cover"
               />
@@ -310,7 +310,7 @@ export default function FightRow({
             <div className="hidden md:block md:w-[100px] md:h-[120px] lg:w-[160px] lg:h-[180px] self-end overflow-hidden">
               <FighterPhoto
                 src={fighterBPhoto}
-                alt={fighterBName}
+                alt=""
                 inColor={hasResult ? bWon : aFavored === false}
                 className="w-full h-full object-cover"
               />

@@ -96,7 +96,7 @@ export default function EventHero({
         {/* Middle: fighter photos */}
         <div className="grid grid-cols-2 min-h-[200px] md:min-h-0 border-b-2 md:border-b-0 md:border-r-2 border-ufc-border-soft relative bg-ufc-darker">
           <div className="relative overflow-hidden h-full">
-            <FighterPhoto src={fighter_a_photo} alt={fighter_a_name ?? "Fighter A"} inColor />
+            <FighterPhoto src={fighter_a_photo} alt={fighter_a_name ? "" : "Fighter A"} inColor />
             {fighter_a_name && (
               <div className="absolute bottom-2 left-3 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
                 {fighter_a_name.toUpperCase()}
@@ -104,7 +104,7 @@ export default function EventHero({
             )}
           </div>
           <div className="relative overflow-hidden h-full">
-            <FighterPhoto src={fighter_b_photo} alt={fighter_b_name ?? "Fighter B"} inColor />
+            <FighterPhoto src={fighter_b_photo} alt={fighter_b_name ? "" : "Fighter B"} inColor />
             {fighter_b_name && (
               <div className="absolute bottom-2 right-3 font-display text-lg text-white leading-none drop-shadow-[0_1px_4px_#000]">
                 {fighter_b_name.toUpperCase()}

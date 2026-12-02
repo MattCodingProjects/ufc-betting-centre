@@ -1,5 +1,6 @@
 interface Props {
   src: string | null;
+  /** "" when the fighter's name is rendered next to the photo (decorative). */
   alt: string;
   className?: string;
   inColor?: boolean;
@@ -14,6 +15,7 @@ export default function FighterPhoto({
   if (!src) {
     return (
       <div
+        aria-hidden="true"
         className={`w-full h-full bg-ufc-darker flex items-center justify-center font-mono text-label-sm uppercase text-ufc-gray-2 ${className ?? ""}`}
       >
         NO PHOTO

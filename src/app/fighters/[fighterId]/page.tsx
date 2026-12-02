@@ -330,7 +330,7 @@ export default function FighterProfilePage() {
 
       <div className="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] gap-4 sm:gap-6 items-end border-b border-ufc-border pt-3.5 pb-6 mb-7">
         <div className="w-24 h-24 sm:w-36 sm:h-36 border border-ufc-border bg-ufc-darker overflow-hidden flex-shrink-0">
-          <FighterPhoto src={fighter.photo_url} alt={fighter.name} inColor />
+          <FighterPhoto src={fighter.photo_url} alt="" inColor />
         </div>
         <div className="min-w-0">
           {division && (

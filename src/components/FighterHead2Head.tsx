@@ -47,7 +47,7 @@ export default function FighterHead2Head({
           <div className="bg-ufc-darker h-[180px] sm:h-[240px] overflow-hidden">
             <FighterPhoto
               src={fighterA.photo_url}
-              alt={fighterA.name}
+              alt=""
               inColor={aFavored === true}
             />
           </div>
@@ -120,7 +120,7 @@ export default function FighterHead2Head({
           <div className="bg-ufc-darker h-[180px] sm:h-[240px] overflow-hidden">
             <FighterPhoto
               src={fighterB.photo_url}
-              alt={fighterB.name}
+              alt=""
               inColor={aFavored === false}
             />
           </div>
