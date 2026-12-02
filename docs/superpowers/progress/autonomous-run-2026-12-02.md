@@ -45,6 +45,14 @@ and updates it before ending.
 - Batch 1 DONE (f713fc0..690c4ed plus 400-as-not-found fix on event page). Backlog items 1, 2, 4, 5, 6, 7 fixed (3 fixed earlier). Shared migration runner (TS + Python, parity tested, backups before migrating), migrations 0001 to 0004, vitest harness (`npm test`, 62 tests), `src/lib/api.ts` helpers, `e2e/smoke.cjs`, demo extras (364 odds snapshots, 20 fight results, 10 scraper runs). Exit checks: pytest 186, vitest 62, tsc clean, lint 0 errors, build OK, smoke 21/21. Shared DB reseeded, dev server restarted with fast-fail scraper env.
   - Selection key normalisation pinned by 1F: lowercase, collapse whitespace (JS `\s` set), trim, strip trailing ASCII `.` and `!`, trim, prefix `bet:`. Python impl in `scraper/demo_extras/odds.py`.
 - Batch 2 launched: 2A to 2F in parallel.
+- Batch 2 DONE:
+  - 2A odds/value panel (a96ab02..b8cdf97): `/api/odds` GET/POST/DELETE, value panel with model vs market, de-vig (only when sides carry a margin), EV, 1/4 Kelly capped at 5%, line sparkline, manual price entry, bankroll settings in localStorage.
+  - 2B critic leaderboard (34b4b92..0610f26): `/api/critics/leaderboard` ranked by Wilson lower bound with AI and CONSENSUS rows; past-event matrix with check/cross; event-switch race fixed.
+  - 2C accuracy (b2b977d..44a70d2): `src/lib/accuracy.ts` shared AI pick CTE; `/api/accuracy?detail=1` with Brier, log loss, calibration, baselines; `/accuracy` page with calibration chart; home panel no longer shifts layout.
+  - 2D archive (18098a5..8638f76): `/api/events/archive`, `/events` page, past results on FightRow/EventRow; upcoming rendering pixel-identical.
+  - 2E freshness (a088a32..bf634ab): scraper_runs recording (best effort), `UFC_RUN_RESULT` line, `/api/status`, navbar LAST SYNC, FreshnessStrip, refresh shows SKIPPED for analyze without a key.
+  - 2F scrapers (6651ac9..4f308cf): BetMMA prices stored, consensus moneyline snapshots, whole-token fighter matching, result method/round/time parsing, results pass, stale stats refetch, Reddit UA, praw dropped. pytest 303.
+- 2Z integration agent and two independent reviewers (web, scraper) launched.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
