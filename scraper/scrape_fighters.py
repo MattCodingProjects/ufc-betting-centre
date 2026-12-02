@@ -22,6 +22,19 @@ from http_client import FetchError, HttpClient
 
 log = logging.getLogger("scraper.fighters")
 
+
+# UFC.com athlete page selectors (shared with doctor.py, which checks them live)
+BIO_FIELD_SEL = ".c-bio__field"
+BIO_LABEL_SEL = ".c-bio__label"
+BIO_TEXT_SEL = ".c-bio__text"
+RECORD_SEL = ".hero-profile__division-body"
+RECORD_RE = re.compile(r"(\d+)-(\d+)-(\d+)")
+STAT_GROUP_SEL = ".c-stat-compare__group"
+STAT_LABEL_SEL = ".c-stat-compare__label"
+STAT_NUMBER_SEL = ".c-stat-compare__number"
+ACCURACY_SEL = ".e-chart-circle__percent"
+PHOTO_SEL = ".hero-profile__image, .c-hero__image img, img.image-style-event-results-athlete-headshot"
+
 # Columns parse_fighter_page may set; used to whitelist the dynamic UPDATE.
 FIGHTER_COLUMNS = frozenset(
     {
@@ -92,9 +105,9 @@ def parse_fighter_page(html):
     updates = {}
 
     # Bio fields
-    for field_el in soup.select(".c-bio__field"):
-        label_el = field_el.select_one(".c-bio__label")
-        value_el = field_el.select_one(".c-bio__text")
+    for field_el in soup.select(BIO_FIELD_SEL):
+        label_el = field_el.select_one(BIO_LABEL_SEL)
+        value_el = field_el.select_one(BIO_TEXT_SEL)
         if not label_el or not value_el:
             continue
         label = label_el.get_text(strip=True).lower()
@@ -110,18 +123,18 @@ def parse_fighter_page(html):
         # "age" is not stored (the schema keeps dob, which this page lacks).
 
     # Record from hero profile (format: "15-0-0 (W-L-D)")
-    record_el = soup.select_one(".hero-profile__division-body")
+    record_el = soup.select_one(RECORD_SEL)
     if record_el:
-        match = re.match(r"(\d+)-(\d+)-(\d+)", record_el.get_text(strip=True))
+        match = RECORD_RE.match(record_el.get_text(strip=True))
         if match:
             updates["record_wins"] = int(match.group(1))
             updates["record_losses"] = int(match.group(2))
             updates["record_draws"] = int(match.group(3))
 
     # Performance stats from stat compare groups
-    for group in soup.select(".c-stat-compare__group"):
-        label_el = group.select_one(".c-stat-compare__label")
-        number_el = group.select_one(".c-stat-compare__number")
+    for group in soup.select(STAT_GROUP_SEL):
+        label_el = group.select_one(STAT_LABEL_SEL)
+        number_el = group.select_one(STAT_NUMBER_SEL)
         if not label_el or not number_el:
             continue
         label = label_el.get_text(strip=True).lower()
@@ -143,16 +156,14 @@ def parse_fighter_page(html):
 
     # Striking & takedown accuracy from circle chart percentages:
     # first circle = striking accuracy, second = takedown accuracy.
-    accuracy_els = soup.select(".e-chart-circle__percent")
+    accuracy_els = soup.select(ACCURACY_SEL)
     for column, el in zip(("striking_accuracy", "takedown_accuracy"), accuracy_els):
         num = _percent_number(el.get_text(strip=True))
         if num is not None:
             updates[column] = num
 
     # Photo
-    photo_el = soup.select_one(
-        ".hero-profile__image, .c-hero__image img, img.image-style-event-results-athlete-headshot"
-    )
+    photo_el = soup.select_one(PHOTO_SEL)
     if photo_el:
         src = (photo_el.get("src") or "").strip()
         if src.startswith("http"):

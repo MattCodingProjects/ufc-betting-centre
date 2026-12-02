@@ -149,18 +149,31 @@ BETMMA_FUTURE_URL = "https://www.betmma.tips/all_future_ufc_events.php"
 BETMMA_TIPS_URL = "https://www.betmma.tips/free_ufc_betting_tips.php?Event={event_id}"
 
 
+# Patterns the BetMMA parsers use (shared with doctor.py, which checks them live).
+BETMMA_SECTION_SPLIT_RE = re.compile(r"<h3>")
+BETMMA_TITLE_RE = re.compile(r"\s*([^<]+)")
+BETMMA_EVENT_LINK_RE = re.compile(r"free_ufc_betting_tips\.php\?Event=(\d+)")
+BETMMA_DATE_RE = re.compile(
+    r"takes place[^<]+?on\s+(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+\d{4})"
+)
+BETMMA_PROFILE_NAME_RE = re.compile(r"fighter_profile\.php\?FID=\d+&(?:amp;)?Name=([A-Za-z_\-]+)")
+BETMMA_ADVICE_LINK_RE = re.compile(r"ufc_betting_advice\.php")
+BETMMA_FIGHTER_LINK_SEL = "a[href*='fighter_profile.php']"
+BETMMA_PICK_RE = re.compile(r"Picking\s+(.+?)\s+straight up", re.I)
+BETMMA_ODDS_RE = re.compile(r"@\s*([0-9]+\.[0-9]+)")
+BETMMA_UNITS_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*u")
+
+
 def parse_betmma_future_events(html: str) -> list:
     """BetMMA all-future-events page -> [{event_id, title, main_a, main_b, date_str}]."""
     out = []
-    parts = re.split(r"<h3>", html or "")
+    parts = BETMMA_SECTION_SPLIT_RE.split(html or "")
     for p in parts[1:]:
         head = p[:6000]
-        m_title = re.match(r"\s*([^<]+)", head)
-        m_id = re.search(r"free_ufc_betting_tips\.php\?Event=(\d+)", head)
-        m_date = re.search(
-            r"takes place[^<]+?on\s+(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+\d{4})", head
-        )
-        names = re.findall(r"fighter_profile\.php\?FID=\d+&(?:amp;)?Name=([A-Za-z_\-]+)", head)
+        m_title = BETMMA_TITLE_RE.match(head)
+        m_id = BETMMA_EVENT_LINK_RE.search(head)
+        m_date = BETMMA_DATE_RE.search(head)
+        names = BETMMA_PROFILE_NAME_RE.findall(head)
         if not m_id or len(names) < 2:
             continue
         out.append(
@@ -201,6 +214,28 @@ def valid_decimal_odds(value):
     return odds if MIN_DECIMAL_ODDS < odds <= MAX_DECIMAL_ODDS else None
 
 
+def betmma_fight_sections(soup):
+    """Yield (container, first fighter text, second fighter text) for each
+    fight section of a parsed BetMMA tips page: the <td> enclosing a
+    ufc_betting_advice.php link that holds at least two fighter profile
+    links. Each <td> is yielded once."""
+    seen_ids = set()
+    for a in soup.find_all("a", href=BETMMA_ADVICE_LINK_RE):
+        container = a.find_parent("td")
+        if not container or id(container) in seen_ids:
+            continue
+        seen_ids.add(id(container))
+
+        fighter_links = container.select(BETMMA_FIGHTER_LINK_SEL)
+        if len(fighter_links) < 2:
+            continue
+        yield (
+            container,
+            fighter_links[0].get_text(strip=True),
+            fighter_links[1].get_text(strip=True),
+        )
+
+
 def iter_betmma_entries(html: str, fights: list):
     """Walk a BetMMA tips page and yield one dict per handicapper entry:
     {fight, picked_id, display, odds (float or None), units (str or None),
@@ -212,26 +247,13 @@ def iter_betmma_entries(html: str, fights: list):
     {units}u @{odds}').
     """
     soup = BeautifulSoup(html or "", "html.parser")
-    seen_ids = set()
-    for a in soup.find_all("a", href=re.compile(r"ufc_betting_advice\.php")):
-        container = a.find_parent("td")
-        if not container or id(container) in seen_ids:
-            continue
-        seen_ids.add(id(container))
-
-        fighter_links = container.select("a[href*='fighter_profile.php']")
-        if len(fighter_links) < 2:
-            continue
-        fight = _find_fight_pair(
-            fights,
-            fighter_links[0].get_text(strip=True),
-            fighter_links[1].get_text(strip=True),
-        )
+    for container, a_text, b_text in betmma_fight_sections(soup):
+        fight = _find_fight_pair(fights, a_text, b_text)
         if not fight:
             continue
 
         for em in container.find_all("em"):
-            m = re.match(r"Picking\s+(.+?)\s+straight up", em.get_text(strip=True), re.I)
+            m = BETMMA_PICK_RE.match(em.get_text(strip=True))
             if not m:
                 continue
             picked_id, _ = match_fighter(m.group(1), fight)
@@ -257,8 +279,8 @@ def iter_betmma_entries(html: str, fights: list):
                 trailing = hc.next_sibling or ""
                 if not isinstance(trailing, str):
                     trailing = str(trailing)
-                m_odds = re.search(r"@\s*([0-9]+\.[0-9]+)", trailing)
-                m_units = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*u", trailing)
+                m_odds = BETMMA_ODDS_RE.search(trailing)
+                m_units = BETMMA_UNITS_RE.search(trailing)
                 prev_img = hc.find_previous_sibling("img")
                 roi_src = prev_img.get("src", "") if prev_img else ""
                 yield {
@@ -362,6 +384,43 @@ def pick_junkie_article_url(search_html: str, event_date: str):
     return full_urls[0]
 
 
+# Patterns the MMA Junkie parser uses (shared with doctor.py, which checks them
+# live). A main-card header is 'A vs. B' followed within three lines by
+# 'Records:'; the line skip is lazy so a header binds to the nearest 'Records:'.
+JUNKIE_HEADER_RE = re.compile(
+    rf"^([{NAME_CHARS}]+?)\s+vs\.?\s+([{NAME_CHARS}]+?)\s*\n(?:.*\n){{0,3}}?Records:",
+    re.M,
+)
+JUNKIE_STAFF_SECTION_RE = re.compile(
+    r"Individual staff member picks(?:,\s*main card)?\s*\n(.*?)(?:Preliminary card|$)",
+    re.S | re.I,
+)
+JUNKIE_STAFF_ENTRY_RE = re.compile(
+    rf"^([{NAME_CHARS}]+?)\s+(\d{{1,3}}-\d{{1,3}})\s*:\s*\n([^\n]+)",
+    re.M,
+)
+JUNKIE_PRELIM_SECTION_RE = re.compile(
+    r"Preliminary card picks(.*?)(?:\Z|For more on the card)", re.S | re.I
+)
+JUNKIE_PRELIM_ENTRY_RE = re.compile(
+    rf"([{NAME_CHARS}]+?)\s+vs\.?\s+([{NAME_CHARS}]+?):\s*\n"
+    rf"([{NAME_CHARS}]+?)\s+(\d+),\s*([{NAME_CHARS}]+?)\s+(\d+)"
+)
+JUNKIE_BODY_SELS = ("article", "main")
+
+
+def junkie_search_query(event_name: str) -> str:
+    """DuckDuckGo query used to find the MMA Junkie staff-picks article."""
+    return f"site:mmajunkie.usatoday.com {event_name} predictions picks mma betting"
+
+
+def junkie_article_text(html: str) -> str:
+    """Visible text of the article body (<article>, else <main>, else the page)."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    body = soup.select_one(JUNKIE_BODY_SELS[0]) or soup.select_one(JUNKIE_BODY_SELS[1]) or soup
+    return body.get_text("\n", strip=True)
+
+
 def _parse_article_main_card_order(text: str, fights: list) -> list:
     """Identify the article's main-card fight headers in order.
 
@@ -370,11 +429,7 @@ def _parse_article_main_card_order(text: str, fights: list) -> list:
     nearest 'Records:' and cannot swallow the next fight's header.
     """
     ordered = []
-    for fm in re.finditer(
-        rf"^([{NAME_CHARS}]+?)\s+vs\.?\s+([{NAME_CHARS}]+?)\s*\n(?:.*\n){{0,3}}?Records:",
-        text,
-        re.M,
-    ):
+    for fm in JUNKIE_HEADER_RE.finditer(text):
         fight = _find_fight_pair(fights, fm.group(1).strip(), fm.group(2).strip())
         if fight and fight not in ordered:
             ordered.append(fight)
@@ -383,27 +438,17 @@ def _parse_article_main_card_order(text: str, fights: list) -> list:
 
 def parse_mmajunkie_article(html: str, fights: list) -> list:
     """MMA Junkie staff-picks article -> prediction row tuples."""
-    soup = BeautifulSoup(html or "", "html.parser")
-    body = soup.select_one("article") or soup.select_one("main") or soup
-    text = body.get_text("\n", strip=True)
+    text = junkie_article_text(html)
     rows = []
 
     # ---- main-card individual staff picks ----
     #   Individual staff member picks, main card
     #   Readers 49-23:
     #   FighterA, FighterB, FighterC, ...
-    sec_match = re.search(
-        r"Individual staff member picks(?:,\s*main card)?\s*\n(.*?)(?:Preliminary card|$)",
-        text,
-        re.S | re.I,
-    )
+    sec_match = JUNKIE_STAFF_SECTION_RE.search(text)
     main_card_fights = _parse_article_main_card_order(text, fights)
     if sec_match and main_card_fights:
-        entries = re.findall(
-            rf"^([{NAME_CHARS}]+?)\s+(\d{{1,3}}-\d{{1,3}})\s*:\s*\n([^\n]+)",
-            sec_match.group(1),
-            re.M,
-        )
+        entries = JUNKIE_STAFF_ENTRY_RE.findall(sec_match.group(1))
         for staff, _record, picks_csv in entries:
             staff = staff.strip()
             picks = [p.strip() for p in picks_csv.split(",") if p.strip()]
@@ -419,15 +464,9 @@ def parse_mmajunkie_article(html: str, fights: list) -> list:
     # ---- prelim aggregate picks (no individual staff) ----
     #   FighterA vs FighterB:
     #   FighterA 7, FighterB 3
-    prelim_match = re.search(
-        r"Preliminary card picks(.*?)(?:\Z|For more on the card)", text, re.S | re.I
-    )
+    prelim_match = JUNKIE_PRELIM_SECTION_RE.search(text)
     if prelim_match:
-        for fm in re.finditer(
-            rf"([{NAME_CHARS}]+?)\s+vs\.?\s+([{NAME_CHARS}]+?):\s*\n"
-            rf"([{NAME_CHARS}]+?)\s+(\d+),\s*([{NAME_CHARS}]+?)\s+(\d+)",
-            prelim_match.group(1),
-        ):
+        for fm in JUNKIE_PRELIM_ENTRY_RE.finditer(prelim_match.group(1)):
             a_name, b_name, w_name, w_count, _l_name, l_count = fm.groups()
             fight = _find_fight_pair(fights, a_name, b_name)
             if not fight:
@@ -494,7 +533,7 @@ class CriticSources:
         return rows, prices
 
     def mmajunkie_rows(self, event, fights):
-        query = f"site:mmajunkie.usatoday.com {event['name']} predictions picks mma betting"
+        query = junkie_search_query(event["name"])
         search_html = self.client.get_text(
             DDG_URL, params={"q": query}, headers={"Accept": "text/html"}
         )

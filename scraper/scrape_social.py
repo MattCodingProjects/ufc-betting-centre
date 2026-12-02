@@ -113,15 +113,20 @@ class SearchFailed(Exception):
     pass
 
 
-def reddit_search(client, subreddit, query, limit=10):
-    """Search a subreddit; returns post dicts, raises SearchFailed on error."""
-    params = {
+def reddit_search_params(query, limit=10):
+    """Query parameters for one subreddit search.json request."""
+    return {
         "q": query,
         "sort": "relevance",
         "limit": limit,
         "restrict_sr": "on",
         "t": "month",  # only posts from the last month
     }
+
+
+def reddit_search(client, subreddit, query, limit=10):
+    """Search a subreddit; returns post dicts, raises SearchFailed on error."""
+    params = reddit_search_params(query, limit)
     try:
         data = client.get_json(
             REDDIT_SEARCH_URL.format(subreddit=subreddit), params=params

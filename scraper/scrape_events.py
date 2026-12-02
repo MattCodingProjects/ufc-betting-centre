@@ -46,6 +46,29 @@ log = logging.getLogger("scraper.events")
 
 
 # ---------------------------------------------------------------------------
+# UFC.com selectors (shared with doctor.py, which checks them live)
+# ---------------------------------------------------------------------------
+
+# /events listing
+LISTING_CARD_SEL = ".c-card-event--result"
+LISTING_HEADLINE_SEL = ".c-card-event--result__headline a"
+LISTING_TIMESTAMP_ATTR = "data-main-card-timestamp"
+LISTING_TIMESTAMP_SEL = f"[{LISTING_TIMESTAMP_ATTR}]"
+LISTING_LOCATION_SEL = ".c-card-event--result__location"
+# event page (fight card and results)
+FIGHT_SEL = ".c-listing-fight"
+FIGHT_NAME_SEL = ".c-listing-fight__corner-name"
+FIGHT_CLASS_SEL = ".c-listing-fight__class-text"
+FIGHT_BLUE_SEL = ".c-listing-fight__corner-body--blue"
+FIGHT_RED_SEL = ".c-listing-fight__corner-body--red"
+FIGHT_WIN_SEL = ".c-listing-fight__outcome--win"
+FIGHT_DRAW_SEL = ".c-listing-fight__outcome--draw"
+FIGHT_NC_SEL = ".c-listing-fight__outcome--no-contest, .c-listing-fight__outcome--nc"
+# kind is 'round', 'time' or 'method'
+FIGHT_RESULT_SEL = ".c-listing-fight__result-text.{kind}"
+
+
+# ---------------------------------------------------------------------------
 # Pure parsing helpers (html -> dicts)
 # ---------------------------------------------------------------------------
 
@@ -79,8 +102,8 @@ def parse_event_listing(html, base_url=config.UFC_BASE_URL):
     """
     soup = BeautifulSoup(html, "html.parser")
     events = []
-    for card in soup.select(".c-card-event--result"):
-        headline = card.select_one(".c-card-event--result__headline a")
+    for card in soup.select(LISTING_CARD_SEL):
+        headline = card.select_one(LISTING_HEADLINE_SEL)
         if not headline:
             continue
         # get_text(strip=True) without a separator, exactly as before: the
@@ -89,9 +112,9 @@ def parse_event_listing(html, base_url=config.UFC_BASE_URL):
         href = (headline.get("href") or "").strip()
         if not name or not href:
             continue
-        ts_el = card.select_one("[data-main-card-timestamp]")
-        date = parse_timestamp(ts_el.get("data-main-card-timestamp")) if ts_el else ""
-        location_el = card.select_one(".c-card-event--result__location")
+        ts_el = card.select_one(LISTING_TIMESTAMP_SEL)
+        date = parse_timestamp(ts_el.get(LISTING_TIMESTAMP_ATTR)) if ts_el else ""
+        location_el = card.select_one(LISTING_LOCATION_SEL)
         location = location_el.get_text(strip=True) if location_el else ""
         events.append(
             {
@@ -163,7 +186,7 @@ def parse_fight_result(fight_el, winner):
     Draw or No Contest and the method text moves to the detail.
     """
     def text_of(kind):
-        el = fight_el.select_one(f".c-listing-fight__result-text.{kind}")
+        el = fight_el.select_one(FIGHT_RESULT_SEL.format(kind=kind))
         return _clean(el.get_text(" ", strip=True)) if el else ""
 
     round_txt, time_txt, method_txt = text_of("round"), text_of("time"), text_of("method")
@@ -174,9 +197,9 @@ def parse_fight_result(fight_el, winner):
     }
     method, detail = normalize_method(method_txt)
     if winner is None:
-        if fight_el.select_one(".c-listing-fight__outcome--no-contest, .c-listing-fight__outcome--nc"):
+        if fight_el.select_one(FIGHT_NC_SEL):
             method, detail = NO_CONTEST, method_txt or None
-        elif fight_el.select_one(".c-listing-fight__outcome--draw"):
+        elif fight_el.select_one(FIGHT_DRAW_SEL):
             method, detail = DRAW, method_txt or None
     result["result_method"] = method
     result["result_detail"] = detail
@@ -195,12 +218,12 @@ def parse_event_fights(html):
     entries do not consume a bout_order (same numbering as before).
     """
     soup = BeautifulSoup(html, "html.parser")
-    fight_els = soup.select(".c-listing-fight")
+    fight_els = soup.select(FIGHT_SEL)
     total = len(fight_els)
     bout_order = total
     fights = []
     for index, fight_el in enumerate(fight_els):
-        names = fight_el.select(".c-listing-fight__corner-name")
+        names = fight_el.select(FIGHT_NAME_SEL)
         if len(names) < 2:
             log.debug("fight #%d: fewer than two corner names, skipped", index + 1)
             continue
@@ -210,15 +233,15 @@ def parse_event_fights(html):
             log.debug("fight #%d: unusable names %r / %r, skipped", index + 1, name_a, name_b)
             continue
 
-        wc_el = fight_el.select_one(".c-listing-fight__class-text")
+        wc_el = fight_el.select_one(FIGHT_CLASS_SEL)
         weight_class = wc_el.get_text(strip=True) if wc_el else ""
 
         winner = None
-        blue_body = fight_el.select_one(".c-listing-fight__corner-body--blue")
-        red_body = fight_el.select_one(".c-listing-fight__corner-body--red")
-        if blue_body and blue_body.select_one(".c-listing-fight__outcome--win"):
+        blue_body = fight_el.select_one(FIGHT_BLUE_SEL)
+        red_body = fight_el.select_one(FIGHT_RED_SEL)
+        if blue_body and blue_body.select_one(FIGHT_WIN_SEL):
             winner = "a"
-        elif red_body and red_body.select_one(".c-listing-fight__outcome--win"):
+        elif red_body and red_body.select_one(FIGHT_WIN_SEL):
             winner = "b"
 
         fights.append(
