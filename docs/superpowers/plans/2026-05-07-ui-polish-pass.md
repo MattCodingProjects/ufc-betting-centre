@@ -1002,7 +1002,7 @@ These tasks do not modify code unless they reveal bugs. Each is a verification p
 
 ### Task 29: Tab-key audit
 
-- [ ] **Step 1: Tab through every page**
+- [x] **Step 1: Tab through every page**
 
 For each URL in this list, click the address bar, then press Tab repeatedly until focus wraps:
 
@@ -1021,7 +1021,7 @@ For each Tab stop, verify:
 - The outline does not cause layout shift (page contents do not jump).
 - The outline is visible — i.e., not hidden behind another element or rendered against a teal background.
 
-- [ ] **Step 2: If any element fails, fix and commit**
+- [x] **Step 2: If any element fails, fix and commit**
 
 If a focus ring is invisible because the element has a teal-ish background, override the universal rule on that element with a contrasting color (likely white) at the same 2px / offset 0 / no rounding. Add the override to the offending component file. Commit:
 
@@ -1036,14 +1036,14 @@ If no fixes needed, no commit.
 
 ### Task 30: Breakpoint audit
 
-- [ ] **Step 1: Resize at three widths**
+- [x] **Step 1: Resize at three widths**
 
 Use Chrome DevTools' device toolbar (Cmd-Shift-M). For each width — 375, 768, 1280 — load each URL from Task 29 and verify:
 - No horizontal scrollbar.
 - Spacing between sections looks proportional (not crammed, not gappy).
 - Display text scales (the `clamp()` rules in `text-display-xl` / `text-display-lg` should make the title shrink on mobile).
 
-- [ ] **Step 2: If any page breaks, fix and commit**
+- [x] **Step 2: If any page breaks, fix and commit**
 
 If a page horizontally scrolls or a layout breaks, find the offending element (likely an `min-w-` or fixed `w-[...]` that's larger than mobile). Convert to a responsive width (e.g., `w-full sm:w-[400px]`). Commit each fix:
 
@@ -1056,14 +1056,14 @@ git commit -m "style(polish): responsive fix for <element> at mobile"
 
 ### Task 31: Slow-network audit (Skeleton verification)
 
-- [ ] **Step 1: Throttle to Slow 3G**
+- [x] **Step 1: Throttle to Slow 3G**
 
 DevTools → Network → Throttling → Slow 3G. Then load each URL from Task 29. For each, verify:
 - The Skeleton renders for at least a second before content appears.
 - The Skeleton shape roughly matches what comes in (rows for row data, cards for card data, tiles for tile grids).
 - The Skeleton's gradient slides left-to-right at ~1.4s.
 
-- [ ] **Step 2: If a Skeleton kind is wrong, fix and commit**
+- [x] **Step 2: If a Skeleton kind is wrong, fix and commit**
 
 If a page's Skeleton looks visibly nothing like the loaded content, change `kind` or `count` on that page's `<Skeleton>` and commit:
 
@@ -1072,7 +1072,7 @@ git add <page file>
 git commit -m "style(polish): tune Skeleton shape on <page>"
 ```
 
-- [ ] **Step 3: Reset throttling**
+- [x] **Step 3: Reset throttling**
 
 DevTools → Network → Throttling → No throttling.
 
@@ -1080,7 +1080,7 @@ DevTools → Network → Throttling → No throttling.
 
 ### Task 32: API-failure audit (ErrorState verification)
 
-- [ ] **Step 1: Disable the events API temporarily**
+- [x] **Step 1: Disable the events API temporarily**
 
 Rename `src/app/api/events/route.ts` → `src/app/api/events/route.ts.bak`:
 
@@ -1090,7 +1090,7 @@ mv src/app/api/events/route.ts src/app/api/events/route.ts.bak
 
 The dev server will hot-reload. Reload `http://localhost:3000/`. Verify the ErrorState renders: red bordered block, "FIGHT STOPPED" label, the title from Task 22, body, "Run It Back" button.
 
-- [ ] **Step 2: Test the retry button**
+- [x] **Step 2: Test the retry button**
 
 Restore the API:
 
@@ -1100,11 +1100,11 @@ mv src/app/api/events/route.ts.bak src/app/api/events/route.ts
 
 Click "Run It Back" in the still-open browser. The events list should now load.
 
-- [ ] **Step 3: Repeat for one more API**
+- [x] **Step 3: Repeat for one more API**
 
 Repeat steps 1–2 for `src/app/api/predictions/[eventId]/route.ts` against the critics page (`http://localhost:3000/critics`). Confirm the ErrorState appears, then retry recovers it.
 
-- [ ] **Step 4: If any retry fails, fix the page**
+- [x] **Step 4: If any retry fails, fix the page**
 
 If a "Run It Back" button doesn't actually re-run the fetch, fix the `retry` handler in that page file. Commit:
 
@@ -1113,7 +1113,7 @@ git add <page file>
 git commit -m "fix(polish): wire retry handler on <page>"
 ```
 
-- [ ] **Step 5: Confirm all renamed files are restored**
+- [x] **Step 5: Confirm all renamed files are restored**
 
 ```bash
 git status --short
@@ -1129,7 +1129,7 @@ mv <file>.bak <file>
 
 ## Final wrap-up
 
-- [ ] **Final checkpoint:**
+- [x] **Final checkpoint:**
 
 ```bash
 npx tsc --noEmit && npm run lint && npm run build
@@ -1137,7 +1137,7 @@ npx tsc --noEmit && npm run lint && npm run build
 
 Expected: typecheck passes, lint passes, production build succeeds. Fix anything that surfaces.
 
-- [ ] **Confirm commits stage cleanly:**
+- [x] **Confirm commits stage cleanly:**
 
 ```bash
 git log --oneline ui/brutalist-redesign ^main
@@ -1145,4 +1145,4 @@ git log --oneline ui/brutalist-redesign ^main
 
 You should see ~28 polish commits on the branch (give or take a handful for fixes during Phase 5). Each commit message starts with `style(polish):` or `fix(polish):`.
 
-- [ ] **Done.** The branch is ready to PR (or to keep iterating before PR — that's a user decision, not a plan task).
+- [x] **Done.** The branch is ready to PR (or to keep iterating before PR — that's a user decision, not a plan task).
