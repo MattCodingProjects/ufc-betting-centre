@@ -15,6 +15,10 @@ Environment:
   UFC_AI_MODEL           model id, default claude-opus-5-5
   UFC_AI_EFFORT          low | medium | high | xhigh | max, default medium
   UFC_AI_CONCURRENCY     parallel requests, default 3
+  AI_RUN_DEADLINE        seconds the whole run may take, default 540 (config.py);
+                         at the deadline unfinished calls are cancelled, fights
+                         already saved stay saved, the others keep their
+                         previous analysis
 """
 
 import asyncio
@@ -24,6 +28,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
+import config
 from common import NEXT_EVENT_SQL, RunStats, atomic, get_db, setup_logging
 
 log = logging.getLogger("scraper.analyze")
@@ -33,6 +38,11 @@ MODEL = os.environ.get("UFC_AI_MODEL", DEFAULT_MODEL)
 EFFORT = os.environ.get("UFC_AI_EFFORT", "medium")
 CONCURRENCY = max(1, int(os.environ.get("UFC_AI_CONCURRENCY", "3")))
 MAX_TOKENS = 16000
+# Per-request bound for the SDK (seconds) and its own retries on 429/5xx and
+# connection errors. With the run deadline this keeps one slow request from
+# eating the refresh route's 600 s step budget.
+API_TIMEOUT = 120.0
+API_MAX_RETRIES = 2
 
 SOURCE_NAME = "Claude AI"
 METHODS = ("KO/TKO", "Submission", "Decision")
@@ -328,8 +338,11 @@ async def analyze_fights(db, client, fights, stats, concurrency=CONCURRENCY):
     await asyncio.gather(*(one(f) for f in fights))
 
 
-async def generate_predictions(db=None, client=None):
+async def generate_predictions(db=None, client=None, deadline=None):
+    """Analyse the next event's fights. `deadline` (seconds, default
+    config.AI_RUN_DEADLINE, 0 for none) bounds the whole run."""
     stats = RunStats("analyze")
+    deadline = config.AI_RUN_DEADLINE if deadline is None else deadline
     own_client = client is None
     if own_client:
         if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
@@ -337,7 +350,7 @@ async def generate_predictions(db=None, client=None):
             return stats
         from anthropic import AsyncAnthropic
 
-        client = AsyncAnthropic(max_retries=4)
+        client = AsyncAnthropic(timeout=API_TIMEOUT, max_retries=API_MAX_RETRIES)
 
     own_db = db is None
     db = db or get_db()
@@ -347,7 +360,20 @@ async def generate_predictions(db=None, client=None):
             "Generating AI analysis for %d fights (model=%s, effort=%s, concurrency=%d)",
             len(fights), MODEL, EFFORT, CONCURRENCY,
         )
-        await analyze_fights(db, client, fights, stats)
+        try:
+            async with asyncio.timeout(deadline if deadline and deadline > 0 else None):
+                await analyze_fights(db, client, fights, stats)
+        except TimeoutError:
+            # Each fight is saved in its own transaction as soon as its answer
+            # arrives, so everything finished before the deadline is kept.
+            unfinished = len(fights) - (stats.updated + stats.failed)
+            log.error(
+                "Run deadline of %.0fs reached; %d fight(s) not analysed keep their "
+                "previous analysis", deadline, unfinished,
+            )
+            stats.notes.append(f"run deadline reached; {unfinished} fight(s) not analysed")
+            for _ in range(unfinished):
+                stats.record("failed")
     finally:
         if own_db:
             db.close()

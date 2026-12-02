@@ -9,9 +9,18 @@ One requests.Session per scraper process with:
   * a politeness delay: at least `delay` seconds between two requests,
   * a per-host circuit breaker: after `breaker_threshold` requests in a row
     to one host have failed for good (network errors or 429/5xx after all
-    retries), further requests to that host fail at once, so a dead site
-    cannot push a scraper past the refresh route's 10 minute step timeout,
+    retries), further requests to that host fail at once,
+  * a run deadline (config.SCRAPER_RUN_DEADLINE seconds after the client is
+    created, 540 by default): once it has passed no new request is made
+    (DeadlineExceeded, a FetchError), a retry whose wait would cross it is
+    given up instead, and per-request timeouts are capped to the time left,
   * logging of every request, retry and failure.
+
+Together these keep a scraper inside the refresh route's 600 s step timeout
+in the common cases (a dead site, a slow site, long Retry-After waits). They
+are not a hard guarantee: requests' read timeout applies per socket read, so
+a server trickling bytes can keep one request alive past the deadline, and
+time spent outside HTTP (parsing, database writes) is not bounded here.
 
 Callers get a requests.Response for 2xx answers and a FetchError otherwise.
 """
@@ -60,6 +69,10 @@ class FetchError(Exception):
         self.status_code = status_code
 
 
+class DeadlineExceeded(FetchError):
+    """The client's run deadline has passed; the request was not made."""
+
+
 def parse_retry_after(value, now=None):
     """Return the delay in seconds a Retry-After header asks for, or None.
 
@@ -94,6 +107,7 @@ class HttpClient:
         backoff_base=1.0,
         backoff_max=60.0,
         breaker_threshold=3,
+        deadline=None,
         session=None,
         sleep=time.sleep,
         clock=time.monotonic,
@@ -113,6 +127,52 @@ class HttpClient:
         self.request_count = 0
         self.breaker_threshold = breaker_threshold
         self._host_failures = {}
+        deadline = config.SCRAPER_RUN_DEADLINE if deadline is None else deadline
+        self._deadline_at = self._clock() + deadline if deadline and deadline > 0 else None
+        self._deadline_logged = False
+
+    # -- deadline ----------------------------------------------------------
+
+    def time_left(self):
+        """Seconds until the run deadline, or None when there is none."""
+        if self._deadline_at is None:
+            return None
+        return self._deadline_at - self._clock()
+
+    @property
+    def deadline_reached(self):
+        left = self.time_left()
+        return left is not None and left <= 0
+
+    def _refuse_after_deadline(self, url):
+        if not self._deadline_logged:
+            self._deadline_logged = True
+            log.error("Run deadline reached; no further requests are made in this run")
+        raise DeadlineExceeded(url, "run deadline reached; request not made")
+
+    def _capped_timeout(self, timeout):
+        """Cap a (connect, read) or scalar timeout to the time left (min 1 s)."""
+        left = self.time_left()
+        if left is None:
+            return timeout
+        cap = max(left, 1.0)
+        if isinstance(timeout, tuple):
+            return tuple(min(t, cap) for t in timeout)
+        return min(timeout, cap)
+
+    def _sleep_before_retry(self, wait):
+        """Sleep `wait` seconds unless that would cross the deadline.
+
+        Returns False (without sleeping) when the retry would start after the
+        deadline, so the caller gives up with the error it already has.
+        """
+        left = self.time_left()
+        if left is not None and wait >= left:
+            log.warning("retry wait of %.1fs would cross the run deadline (%.1fs left); giving up",
+                        wait, max(left, 0.0))
+            return False
+        self._sleep(wait)
+        return True
 
     # -- internals ---------------------------------------------------------
 
@@ -121,7 +181,8 @@ class HttpClient:
             return
         remaining = self.delay - (self._clock() - self._last_request)
         if remaining > 0:
-            self._sleep(remaining)
+            left = self.time_left()
+            self._sleep(remaining if left is None else min(remaining, max(left, 0.0)))
 
     def _backoff(self, attempt, retry_after=None):
         if retry_after is not None:
@@ -135,10 +196,14 @@ class HttpClient:
     def get(self, url, params=None, headers=None, timeout=None):
         """GET a URL. Returns the Response on 2xx, raises FetchError otherwise."""
         host = urlsplit(url).netloc
+        if self.deadline_reached:
+            self._refuse_after_deadline(url)
         if self.breaker_threshold and self._host_failures.get(host, 0) >= self.breaker_threshold:
             raise FetchError(url, f"circuit open for {host} after repeated failures")
         try:
             resp = self._get_with_retries(url, params, headers, timeout)
+        except DeadlineExceeded:
+            raise  # not a failure of the host
         except FetchError as e:
             if e.status_code is None or e.status_code in RETRY_STATUSES:
                 self._host_failures[host] = self._host_failures.get(host, 0) + 1
@@ -152,13 +217,20 @@ class HttpClient:
     def _get_with_retries(self, url, params, headers, timeout):
         attempts = self.max_retries + 1
         last_error = None
+        made = 0
         for attempt in range(attempts):
             self._wait_politely()
+            if self.deadline_reached:
+                if last_error is not None:
+                    break  # report the real failure, not the deadline
+                self._refuse_after_deadline(url)
             self._last_request = self._clock()
             self.request_count += 1
+            made += 1
             try:
                 resp = self.session.get(
-                    url, params=params, headers=headers, timeout=timeout or self.timeout
+                    url, params=params, headers=headers,
+                    timeout=self._capped_timeout(timeout or self.timeout),
                 )
             except RETRY_EXCEPTIONS as e:
                 last_error = FetchError(url, f"{type(e).__name__}: {e}")
@@ -168,8 +240,8 @@ class HttpClient:
                         "GET %s failed (%s), retry %d/%d in %.1fs",
                         url, type(e).__name__, attempt + 1, self.max_retries, wait,
                     )
-                    self._sleep(wait)
-                    continue
+                    if self._sleep_before_retry(wait):
+                        continue
                 break
             except requests.RequestException as e:
                 raise FetchError(url, f"{type(e).__name__}: {e}") from e
@@ -184,8 +256,8 @@ class HttpClient:
                         "GET %s -> HTTP %d, retry %d/%d in %.1fs",
                         url, status, attempt + 1, self.max_retries, wait,
                     )
-                    self._sleep(wait)
-                    continue
+                    if self._sleep_before_retry(wait):
+                        continue
                 break
             if status >= 400:
                 log.debug("GET %s -> HTTP %d", url, status)
@@ -194,7 +266,7 @@ class HttpClient:
             log.debug("GET %s -> HTTP %d (%d bytes)", url, status, len(resp.content))
             return resp
 
-        log.error("GET %s gave up after %d attempt(s): %s", url, attempts, last_error)
+        log.error("GET %s gave up after %d attempt(s): %s", url, made, last_error)
         raise last_error
 
     def get_text(self, url, **kwargs):

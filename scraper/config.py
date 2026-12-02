@@ -19,6 +19,15 @@ HTTP_READ_TIMEOUT = float(os.environ.get("HTTP_READ_TIMEOUT", "25"))
 # Retries for 429/5xx/connection errors (attempts = HTTP_MAX_RETRIES + 1).
 HTTP_MAX_RETRIES = int(os.environ.get("HTTP_MAX_RETRIES", "3"))
 
+# Run deadlines in seconds. The refresh API route kills each scraper step
+# after 600 s; stopping a little earlier lets a step finish cleanly with what
+# it has instead of being killed. 0 disables a deadline.
+#   SCRAPER_RUN_DEADLINE: counted from HttpClient creation; afterwards no new
+#     request is made and retry waits never cross it.
+#   AI_RUN_DEADLINE: bounds the whole analyze.py run (asyncio.timeout).
+SCRAPER_RUN_DEADLINE = float(os.environ.get("SCRAPER_RUN_DEADLINE", "540"))
+AI_RUN_DEADLINE = float(os.environ.get("AI_RUN_DEADLINE", "540"))
+
 # Reference list of critics. Not read by any scraper today: critic picks come
 # from BetMMA handicappers and MMA Junkie staff (see scrape_critics.py). The
 # previous x_handle values were unverified placeholders and were removed; add

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 import requests
 
-from http_client import FetchError, HttpClient, parse_retry_after
+from http_client import DeadlineExceeded, FetchError, HttpClient, parse_retry_after
 
 
 class FakeResponse:
@@ -224,3 +224,91 @@ def test_success_resets_breaker_count():
     with pytest.raises(FetchError):
         client.get("https://x.test/3")
     assert client.get_text("https://x.test/4") == "ok"
+
+
+# --- run deadline -------------------------------------------------------------
+
+
+def test_default_deadline_comes_from_config(monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "SCRAPER_RUN_DEADLINE", 123.0)
+    client, clock = make_client(FakeSession())
+    assert client.time_left() == 123.0
+    clock.now += 200
+    assert client.deadline_reached
+
+
+def test_no_request_is_made_after_the_deadline():
+    session = FakeSession(FakeResponse(200, "first"), FakeResponse(200, "never"))
+    client, clock = make_client(session, deadline=100)
+    assert client.get_text("https://x.test/a") == "first"
+    clock.now += 100
+    with pytest.raises(FetchError, match="deadline") as exc:
+        client.get("https://x.test/b")
+    assert isinstance(exc.value, DeadlineExceeded)
+    assert len(session.calls) == 1
+    # Deadline refusals are not host failures: the breaker stays closed.
+    assert client._host_failures.get("x.test", 0) == 0
+
+
+def test_retry_after_sleep_never_crosses_the_deadline():
+    # 429 with Retry-After: 60 at t=0 and a 30 s deadline: the client must not
+    # sleep past the deadline; it gives up at once with the 429.
+    session = FakeSession(FakeResponse(429, headers={"Retry-After": "60"}), FakeResponse(200))
+    client, clock = make_client(session, deadline=30)
+    with pytest.raises(FetchError) as exc:
+        client.get("https://x.test/a")
+    assert exc.value.status_code == 429
+    assert clock.sleeps == []
+    assert len(session.calls) == 1
+
+
+def test_backoff_within_the_deadline_still_retries(monkeypatch):
+    monkeypatch.setattr("http_client.random.uniform", lambda a, b: 0)
+    session = FakeSession(FakeResponse(503), FakeResponse(200, "ok"))
+    client, clock = make_client(session, deadline=30, backoff_base=1.0)
+    assert client.get_text("https://x.test/a") == "ok"
+    assert clock.sleeps == [1.0]
+
+
+def test_per_request_timeout_is_capped_by_time_left():
+    session = FakeSession(FakeResponse(200), FakeResponse(200))
+    client, clock = make_client(session, deadline=100, timeout=(10, 25))
+    client.get("https://x.test/a")
+    assert session.calls[0]["timeout"] == (10, 25)
+    clock.now += 92  # 8 s left
+    client.get("https://x.test/b")
+    assert session.calls[1]["timeout"] == (8, 8)
+
+
+def test_deadline_bounds_a_slow_site_run():
+    """Reviewer's scenario: every first attempt hits the 25 s read timeout, the
+    retry answers in 2 s. 26 athlete pages used to take ~750 s, past the
+    refresh route's 600 s kill; the deadline stops new requests at 540 s."""
+    clock = FakeClock()
+    start = clock.now
+
+    class SlowSession:
+        headers = {}
+        seen = set()
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            if url not in self.seen:
+                self.seen.add(url)
+                clock.now += timeout[1]
+                raise requests.ReadTimeout("read timed out")
+            clock.now += 2
+            return FakeResponse(200)
+
+    client = HttpClient(session=SlowSession(), sleep=clock.sleep, clock=clock.clock,
+                        delay=1, timeout=(10, 25), max_retries=3, deadline=540)
+    ok = refused = 0
+    for i in range(26):
+        try:
+            client.get(f"https://www.ufc.com/athlete/f{i}")
+            ok += 1
+        except FetchError:
+            refused += 1
+    assert ok > 0 and refused > 0
+    assert clock.now - start <= 540 + 25

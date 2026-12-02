@@ -195,3 +195,70 @@ def test_no_api_key_skips_cleanly(db, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     stats = asyncio.run(analyze.generate_predictions(db=db))
     assert stats.finish(analyze.log) == 0
+
+
+# --- run deadline and client settings ----------------------------------------
+
+
+class SlowMessages(FakeMessages):
+    """Answers fights listed in `slow` only after `delay` seconds."""
+
+    def __init__(self, replies, slow, delay):
+        super().__init__(replies)
+        self.slow, self.delay = slow, delay
+
+    async def create(self, **kwargs):
+        if any(n in kwargs["messages"][0]["content"] for n in self.slow):
+            await asyncio.sleep(self.delay)
+        return await super().create(**kwargs)
+
+
+def test_run_deadline_ends_gracefully_and_keeps_finished_fights(db):
+    f1, f2 = _seed(db)
+    # A previous analysis of fight 2 must survive its call being cut off.
+    analyze.save_prediction(db, _fight_row(db, f2), analyze.normalize_result(answer(picked_winner="A")))
+    before = [tuple(r) for r in db.execute(ROUTE_ORDER, (f2,))]
+
+    client = FakeAsyncClient({})
+    client.beta.messages = SlowMessages(
+        {"Aldric Ashcombe": reply(answer()), "Dorian Dunmore": reply(answer())},
+        slow=["Dorian Dunmore"], delay=30,
+    )
+    stats = asyncio.run(analyze.generate_predictions(db=db, client=client, deadline=0.3))
+    assert (stats.updated, stats.failed) == (1, 1)
+    assert stats.finish(analyze.log) == 0
+    assert db.execute(ROUTE_ORDER, (f1,)).fetchone()["method_of_victory"] == "Submission"
+    assert [tuple(r) for r in db.execute(ROUTE_ORDER, (f2,))] == before
+
+
+def test_default_deadline_comes_from_config(db, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "AI_RUN_DEADLINE", 0.3)
+    _seed(db)
+    client = FakeAsyncClient({})
+    client.beta.messages = SlowMessages({"Aldric": reply(answer()), "Dorian": reply(answer())},
+                                        slow=["Aldric", "Dorian"], delay=30)
+    stats = asyncio.run(analyze.generate_predictions(db=db, client=client))
+    assert (stats.updated, stats.failed) == (0, 2)
+    assert stats.finish(analyze.log) == 1
+
+
+def test_sdk_client_gets_bounded_timeout_and_retries(db, monkeypatch):
+    import anthropic
+
+    made = {}
+
+    class FakeSDK(FakeAsyncClient):
+        def __init__(self, **kwargs):
+            made.update(kwargs)
+            super().__init__({})
+
+        async def close(self):
+            made["closed"] = True
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeSDK)
+    stats = asyncio.run(analyze.generate_predictions(db=db))
+    assert stats.finish(analyze.log) == 0
+    assert made == {"timeout": 120.0, "max_retries": 2, "closed": True}
