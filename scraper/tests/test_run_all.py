@@ -238,16 +238,32 @@ def test_summary_without_results_prints_no_table(capsys):
     assert "INTERRUPTED" in out
 
 
-def test_relative_db_path_is_made_absolute_for_the_steps(steps_dir, tmp_path):
+def test_relative_db_path_is_resolved_against_the_repo_root(steps_dir, tmp_path):
     d = steps_dir()
+    elsewhere = tmp_path / "cron-cwd"
+    elsewhere.mkdir()
+    target = tmp_path / "rel.db"
+    rel = os.path.relpath(target, run_all.REPO_ROOT)
+    assert not os.path.isabs(rel)
+    env = dict(os.environ, UFC_DB_PATH=rel)
+    plan = subprocess.run(
+        [sys.executable, RUN_ALL, "--steps-dir", str(d), "--dry-run"],
+        capture_output=True, text=True, cwd=elsewhere, timeout=60, env=env,
+    )
+    assert f"database: {target}" in plan.stdout, plan.stdout
     proc = subprocess.run(
         [sys.executable, RUN_ALL, "--steps-dir", str(d), "--only", "events"],
-        capture_output=True, text=True, cwd=tmp_path, timeout=60,
-        env=dict(os.environ, UFC_DB_PATH="rel.db"),
+        capture_output=True, text=True, cwd=elsewhere, timeout=60, env=env,
     )
     assert proc.returncode == 0, proc.stdout
-    # The step saw the lock next to tmp_path/rel.db, not under steps/.
+    # The step got the absolute path and saw the lock next to it.
     assert "lock=yes" in proc.stdout
+    assert os.listdir(elsewhere) == []
+
+
+def test_resolve_db_path():
+    assert run_all.resolve_db_path("database/x.db", root="/repo") == os.path.abspath("/repo/database/x.db")
+    assert run_all.resolve_db_path("/abs/x.db", root="/repo") == os.path.abspath("/abs/x.db")
 
 
 def test_records_failed_rows_for_steps_that_did_not_record(steps_dir, tmp_path):

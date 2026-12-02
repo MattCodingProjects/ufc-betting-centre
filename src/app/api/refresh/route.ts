@@ -87,7 +87,10 @@ async function postRefresh(request: Request) {
   if (lock.__ufcRefreshRunning) {
     return jsonError(409, "Refresh already running");
   }
-  const fileLock: RefreshLock | null = acquireRefreshLock(refreshLockPath(dbPath()), "refresh");
+  // A relative UFC_DB_PATH is relative to the server's cwd (as getDb()
+  // opens it); the scripts run from scraper/, so they get the absolute path.
+  const databaseFile = path.resolve(dbPath());
+  const fileLock: RefreshLock | null = acquireRefreshLock(refreshLockPath(databaseFile), "refresh");
   if (!fileLock) {
     return jsonError(409, "Refresh already running");
   }
@@ -158,6 +161,7 @@ async function postRefresh(request: Request) {
                   ...process.env,
                   PYTHONPATH: scraperDir,
                   PYTHONIOENCODING: "utf-8",
+                  UFC_DB_PATH: databaseFile,
                   // Rows the scripts record in scraper_runs get origin 'refresh'.
                   UFC_RUN_ORIGIN: "refresh",
                 },

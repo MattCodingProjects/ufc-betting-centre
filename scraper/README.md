@@ -160,9 +160,21 @@ Two environment variables control recording:
 
 ### Environment variables
 
+A relative `UFC_DB_PATH` means:
+
+* for `run_all.py`: relative to the repository root, whatever directory it
+  is started from;
+* for the app (`npm run dev`, `npm start`) and its Refresh button: relative
+  to the directory the server was started in (normally the repository
+  root); the route passes the scripts the absolute path, since they run
+  from inside `scraper/`;
+* for a script run by hand: relative to your current directory.
+
+An absolute path avoids any doubt.
+
 | Variable | Default | Used by |
 |----------|---------|---------|
-| `UFC_DB_PATH` | `database/ufc.db` | all scripts, `seed_demo.py` |
+| `UFC_DB_PATH` | `database/ufc.db` | all scripts, `seed_demo.py`; a relative path is resolved as described below |
 | `SCRAPE_DELAY` | `1` | minimum seconds between two requests |
 | `HTTP_CONNECT_TIMEOUT` / `HTTP_READ_TIMEOUT` | `10` / `25` | every request |
 | `HTTP_MAX_RETRIES` | `3` | retries on 429/5xx/timeouts/connection errors/truncated bodies |
@@ -217,8 +229,10 @@ failed (the remaining steps still run), `2` when another refresh is running
   `REDDIT_USER_AGENT`, ...) are read from the repository's `.env.local`
   and then `.env` for any variable not already set, because cron and Task
   Scheduler do not load them. `--dry-run` lists the files it found.
-* A relative `UFC_DB_PATH` is resolved against the directory you start
-  `run_all.py` from.
+* A relative `UFC_DB_PATH` is resolved against the repository root, not the
+  directory you start `run_all.py` from (cron and Task Scheduler start in
+  your home directory or `System32`), so `database/test.db` means the same
+  file as it does to the app. The steps get the absolute path.
 
 ### The refresh lock
 

@@ -297,6 +297,33 @@ echo "UFC_RUN_RESULT {\\"scraper\\": \\"x\\", \\"status\\": \\"success\\", \\"ex
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
+  it("passes the scripts an absolute database path when UFC_DB_PATH is relative", async () => {
+    const file = path.join(process.env.UFC_TEST_TMPDIR!, `db-probe-python-${process.pid}.sh`);
+    fs.writeFileSync(
+      file,
+      `#!/bin/sh
+if grep -q '"origin":"refresh"' "$UFC_DB_PATH.refresh.lock" 2>/dev/null; then held=yes; else held=no; fi
+echo "UFC_RUN_RESULT {\\"scraper\\": \\"x\\", \\"status\\": \\"success\\", \\"exit_code\\": 0, \\"skip_reason\\": null, \\"message\\": \\"lock=$held db=$UFC_DB_PATH\\", \\"recorded\\": true}"
+`,
+      { mode: 0o755 }
+    );
+    process.env.SCRAPER_PYTHON = file;
+    const absolute = dbFile();
+    // Relative to the server's cwd, as getDb() opens it; the scripts run from scraper/.
+    const relative = path.relative(process.cwd(), absolute);
+    expect(path.isAbsolute(relative)).toBe(false);
+    process.env.UFC_DB_PATH = relative;
+    try {
+      const evs = await runRefresh();
+      const completes = evs.filter((e) => e.type === "step_complete");
+      expect(completes).toHaveLength(5);
+      for (const e of completes) expect(e.message).toBe(`lock=yes db=${absolute}`);
+      expect(fs.existsSync(lockFile())).toBe(false);
+    } finally {
+      process.env.UFC_DB_PATH = absolute;
+    }
+  });
+
   it("keeps a plan event identical to the shared step list", async () => {
     process.env.SCRAPER_PYTHON = lockProbePython(
       path.join(process.env.UFC_TEST_TMPDIR!, `lock-ran-${process.pid}-d`)

@@ -72,6 +72,12 @@ def select_steps(steps, only=None, skip=None):
     ]
 
 
+def resolve_db_path(value, root=REPO_ROOT):
+    """Absolute database path for UFC_DB_PATH: relative paths are resolved
+    against the repository root, not the current directory."""
+    return os.path.abspath(value if os.path.isabs(value) else os.path.join(root, value))
+
+
 def load_env_files(env, root=REPO_ROOT):
     """Add KEY=VALUE pairs from .env.local, then .env, for keys not set yet.
 
@@ -299,10 +305,11 @@ def main(argv=None):
     steps_dir = os.path.abspath(args.steps_dir)
     env = dict(os.environ)
     env_files = load_env_files(env)
-    # Children run from scraper/; pass an absolute database path so a
-    # relative UFC_DB_PATH means the same file to them and to the lock.
+    # A relative UFC_DB_PATH is taken from the repository root (where the
+    # app runs), not from wherever cron started us. Children run from
+    # scraper/, so they get the absolute path, which the lock uses too.
     if env.get("UFC_DB_PATH"):
-        env["UFC_DB_PATH"] = os.path.abspath(env["UFC_DB_PATH"])
+        env["UFC_DB_PATH"] = resolve_db_path(env["UFC_DB_PATH"])
         db_path = env["UFC_DB_PATH"]
     else:
         db_path = os.path.abspath(os.path.join(REPO_ROOT, "database", "ufc.db"))
