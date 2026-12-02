@@ -106,7 +106,7 @@ describe("GET /api/predictions/[eventId]", () => {
     }>(GET, "/api/predictions/1", { eventId: "1" });
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(Object.keys(res.body).sort()).toEqual(["critics", "fights", "predictions"]);
+    expect(Object.keys(res.body).sort()).toEqual(["critics", "event", "fights", "predictions"]);
     expect(res.body.fights).toHaveLength(12);
     expect(res.body.predictions.length).toBeGreaterThan(0);
     const fightIds = new Set(res.body.fights.map((f) => f.id));
