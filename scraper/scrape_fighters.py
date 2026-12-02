@@ -1,11 +1,13 @@
 """Fill in fighter stats (record, physicals, striking/grappling rates, photo)
 from UFC.com athlete pages for the fighters of the next upcoming event.
 
-Fetched: fighters never checked (updated_at = created_at), and fighters
+Fetched: fighters never checked (updated_at = created_at), fighters
 checked but still without any stats (see NO_STATS_SQL) whose last check is
-older than config.FIGHTER_RECHECK_DAYS. A 404 or a page with no usable data
-marks the fighter as checked so it is not retried on every run; network
-failures leave it for the next run.
+older than config.FIGHTER_RECHECK_DAYS, and fighters with stats whose last
+fetch is older than config.FIGHTER_STATS_MAX_AGE_DAYS (stale stats). A 404
+or a page with no usable data marks the fighter as checked so it is not
+retried on every run and keeps any stats it already has; network failures
+leave it for the next run.
 """
 
 import logging
@@ -164,18 +166,25 @@ def parse_fighter_page(html):
 # ---------------------------------------------------------------------------
 
 
-def fighters_to_update(db, recheck_days=None):
-    """Fighters of the next event that are due: never checked, or checked
-    with no stats at all more than `recheck_days` days ago."""
-    days = config.FIGHTER_RECHECK_DAYS if recheck_days is None else recheck_days
+def _days_ago(days):
+    return f"-{max(int(days), 0)} days"
+
+
+def fighters_to_update(db, recheck_days=None, max_age_days=None):
+    """Fighters of the next event that are due: never checked; checked with
+    no stats at all more than `recheck_days` days ago; or with stats last
+    fetched more than `max_age_days` days ago."""
+    recheck = config.FIGHTER_RECHECK_DAYS if recheck_days is None else recheck_days
+    max_age = config.FIGHTER_STATS_MAX_AGE_DAYS if max_age_days is None else max_age_days
     return db.execute(
         f"""SELECT DISTINCT fi.id, fi.name FROM fighters fi
             JOIN fights f ON fi.id = f.fighter_a_id OR fi.id = f.fighter_b_id
             WHERE f.event_id = ({NEXT_EVENT_SQL})
               AND (fi.updated_at = fi.created_at
-                   OR ({NO_STATS_SQL} AND fi.updated_at <= datetime('now', ?)))
+                   OR ({NO_STATS_SQL} AND fi.updated_at <= datetime('now', ?))
+                   OR (NOT ({NO_STATS_SQL}) AND fi.updated_at <= datetime('now', ?)))
             ORDER BY fi.id""",
-        (f"-{max(int(days), 0)} days",),
+        (_days_ago(recheck), _days_ago(max_age)),
     ).fetchall()
 
 

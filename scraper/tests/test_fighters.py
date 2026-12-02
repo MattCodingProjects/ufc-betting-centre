@@ -118,13 +118,15 @@ def test_checked_fighters_without_stats_are_rechecked_after_a_while(db, fixture_
     import config
 
     monkeypatch.setattr(config, "FIGHTER_RECHECK_DAYS", 7)
+    monkeypatch.setattr(config, "FIGHTER_STATS_MAX_AGE_DAYS", 14)
     eid = add_event(db, "UFC 999", days=5)
     add_fight(db, eid, "Jan Błachowicz", "Stats Holder", 2)
     add_fight(db, eid, "Recently Checked", "Record Only", 1)
     _checked(db, "Jan Błachowicz", days_ago=30)
-    _checked(db, "Stats Holder", days_ago=30, reach='76"', record_wins=10)
+    # Past the recheck delay but within the stats max age: not due.
+    _checked(db, "Stats Holder", days_ago=10, reach='76"', record_wins=10)
     _checked(db, "Recently Checked", days_ago=1)
-    _checked(db, "Record Only", days_ago=30, record_wins=3, record_losses=1)
+    _checked(db, "Record Only", days_ago=10, record_wins=3, record_losses=1)
 
     assert [r["name"] for r in sf.fighters_to_update(db)] == ["Jan Błachowicz"]
 
@@ -150,3 +152,74 @@ def test_recheck_of_a_fighter_still_missing_waits_again(db, monkeypatch):
     stats = sf.scrape_fighter_stats(db=db, client=FakeClient({}))  # both 404
     assert stats.skipped == 2
     assert sf.fighters_to_update(db) == []  # marked checked again, waits 7 days
+
+
+def test_fighters_with_stale_stats_are_refetched(db, fixture_text, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "FIGHTER_RECHECK_DAYS", 7)
+    monkeypatch.setattr(config, "FIGHTER_STATS_MAX_AGE_DAYS", 14)
+    eid = add_event(db, "UFC 999", days=5)
+    add_fight(db, eid, "Aldric Ashcombe", "Fresh Stats", 1)
+    _checked(db, "Aldric Ashcombe", days_ago=20, record_wins=9, reach='70"')
+    _checked(db, "Fresh Stats", days_ago=13, record_wins=4)
+    # Not on the next event: never fetched, however old.
+    later = add_event(db, "UFC 1000", days=40)
+    add_fight(db, later, "Old Timer", "Other Old", 1)
+    _checked(db, "Old Timer", days_ago=400, record_wins=20)
+
+    assert [r["name"] for r in sf.fighters_to_update(db)] == ["Aldric Ashcombe"]
+    client = FakeClient({sf.athlete_url("Aldric Ashcombe"): fixture_text("ufc_athlete.html")})
+    stats = sf.scrape_fighter_stats(db=db, client=client)
+    assert stats.updated == 1
+    row = db.execute("SELECT * FROM fighters WHERE name = 'Aldric Ashcombe'").fetchone()
+    assert (row["record_wins"], row["reach"]) == (15, '76"')
+    assert sf.fighters_to_update(db) == []
+
+
+def test_stale_fighter_404_keeps_its_stats_and_waits(db, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "FIGHTER_STATS_MAX_AGE_DAYS", 14)
+    eid = add_event(db, "UFC 999", days=5)
+    add_fight(db, eid, "Gone Fighter", "Fresh Stats", 1)
+    _checked(db, "Gone Fighter", days_ago=20, record_wins=9, reach='70"')
+    _checked(db, "Fresh Stats", days_ago=1, record_wins=4)
+    stats = sf.scrape_fighter_stats(db=db, client=FakeClient({}))  # 404
+    assert stats.skipped == 1
+    row = db.execute("SELECT * FROM fighters WHERE name = 'Gone Fighter'").fetchone()
+    assert (row["record_wins"], row["reach"]) == (9, '70"')
+    assert sf.fighters_to_update(db) == []
+
+
+def test_stats_max_age_zero_refetches_every_run(db, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "FIGHTER_STATS_MAX_AGE_DAYS", 0)
+    eid = add_event(db, "UFC 999", days=5)
+    add_fight(db, eid, "Has Stats", "No Stats", 1)
+    _checked(db, "Has Stats", days_ago=0, record_wins=1)
+    _checked(db, "No Stats", days_ago=0)
+    assert [r["name"] for r in sf.fighters_to_update(db)] == ["Has Stats"]
+
+
+def _config_value(name, env):
+    """Read a config value in a fresh interpreter with the given environment."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    scraper_dir = Path(sf.__file__).resolve().parent
+    full_env = {k: v for k, v in os.environ.items() if k != name}
+    full_env.update(env)
+    out = subprocess.run(
+        [sys.executable, "-c", f"import config; print(config.{name})"],
+        cwd=scraper_dir, env=full_env, capture_output=True, text=True, check=True,
+    )
+    return out.stdout.strip()
+
+
+def test_stats_max_age_default_and_env_override():
+    assert _config_value("FIGHTER_STATS_MAX_AGE_DAYS", {}) == "14"
+    assert _config_value("FIGHTER_STATS_MAX_AGE_DAYS", {"FIGHTER_STATS_MAX_AGE_DAYS": "3"}) == "3"

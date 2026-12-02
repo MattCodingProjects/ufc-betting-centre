@@ -36,6 +36,19 @@ AI_RUN_DEADLINE = float(os.environ.get("AI_RUN_DEADLINE", "540"))
 # for an immediate one-off pass).
 FIGHTER_RECHECK_DAYS = int(os.environ.get("FIGHTER_RECHECK_DAYS", "7"))
 
+# scrape_fighters.py re-fetches a next-event fighter whose stats were last
+# fetched more than this many days ago, so records and rates stay current
+# through fight week. 0 re-fetches every next-event fighter on every run.
+FIGHTER_STATS_MAX_AGE_DAYS = int(os.environ.get("FIGHTER_STATS_MAX_AGE_DAYS", "14"))
+
+# User-Agent sent to Reddit (scrape_social.py). Reddit asks API clients for a
+# unique, descriptive one in the form
+#   <platform>:<app id>:<version> (by /u/<reddit username>)
+# and throttles or blocks generic ones. Set REDDIT_USER_AGENT to your own,
+# with your Reddit username in place of the placeholder below.
+REDDIT_USER_AGENT_DEFAULT = "script:ufc-betting-centre:v1.0 (by /u/your_reddit_username)"
+REDDIT_USER_AGENT = os.environ.get("REDDIT_USER_AGENT", "").strip() or REDDIT_USER_AGENT_DEFAULT
+
 # Reference list of critics. Not read by any scraper today: critic picks come
 # from BetMMA handicappers and MMA Junkie staff (see scrape_critics.py). The
 # previous x_handle values were unverified placeholders and were removed; add
