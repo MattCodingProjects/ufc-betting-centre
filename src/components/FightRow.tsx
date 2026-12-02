@@ -231,6 +231,10 @@ export default function FightRow({
             <AiResult correct={aiCorrect} />
           ) : showProb !== null ? (
             <span className="font-display text-display-sm text-ufc-green leading-none">
+              {/* Which fighter the % belongs to is otherwise shown only by name colour. */}
+              <span className="sr-only">
+                AI favours {aFavored ? fighterAName : fighterBName}:{" "}
+              </span>
               {showProb}%
             </span>
           ) : (

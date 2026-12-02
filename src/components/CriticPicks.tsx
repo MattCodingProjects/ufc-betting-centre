@@ -51,6 +51,12 @@ export default function CriticPicks({
               className={`min-w-0 break-words font-mono text-label-sm sm:text-right ${pickColor} font-bold`}
             >
               {(pickedAName ? fighterAName : fighterBName).toUpperCase()}
+              {aiPickedFighterId !== null && (
+                <span className="block font-normal text-ufc-gray-2">
+                  <span className="sr-only">, </span>
+                  {matchesAI ? "WITH AI" : "VS AI"}
+                </span>
+              )}
             </div>
           </div>
         );
