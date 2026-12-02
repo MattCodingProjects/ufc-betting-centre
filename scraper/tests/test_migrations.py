@@ -106,8 +106,9 @@ def backups(path):
 
 def test_migrations_path_resolves_inside_the_repo():
     assert Path(migrate.MIGRATIONS_DIR) == MIGRATIONS
-    assert ALL_IDS[:4] == [
+    assert ALL_IDS[:5] == [
         "0001_events_source_url", "0002_scraper_runs", "0003_odds", "0004_fight_results",
+        "0005_bets",
     ]
 
 
@@ -127,6 +128,59 @@ def test_fresh_database_applies_everything_without_backup(tmp_path):
             "idx_events_date"} <= indexes
     conn.close()
     assert backups(path) == []
+
+
+def test_bets_tables_and_constraints(tmp_path):
+    path = tmp_path / "bets.db"
+    run_python(path)
+    conn = connect(path)
+    conn.execute("PRAGMA foreign_keys = ON")
+    assert columns(conn, "bets") == [
+        "id", "placed_at", "kind", "stake", "odds_decimal", "model_probability", "status",
+        "settled_at", "payout", "note", "book",
+    ]
+    assert columns(conn, "bet_legs") == [
+        "id", "bet_id", "fight_id", "market", "selection", "label", "odds_decimal", "status",
+    ]
+    indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"idx_bets_status", "idx_bets_placed", "idx_bet_legs_bet", "idx_bet_legs_fight"} <= indexes
+
+    conn.execute("INSERT INTO events (name, date) VALUES ('E', '2030-01-01')")
+    conn.execute("INSERT INTO fighters (name) VALUES ('A'), ('B')")
+    conn.execute("INSERT INTO fights (event_id, fighter_a_id, fighter_b_id) VALUES (1, 1, 2)")
+    bet = conn.execute("INSERT INTO bets (kind, stake, odds_decimal) VALUES ('single', 10, 2)").lastrowid
+    row = conn.execute("SELECT status, placed_at, payout FROM bets WHERE id = ?", (bet,)).fetchone()
+    assert row[0] == "open" and row[1] and row[2] is None
+    conn.execute(
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (?, 1, 'moneyline', 'ml:1', 'A', 2)", (bet,))
+    assert conn.execute("SELECT status FROM bet_legs").fetchone()[0] == "open"
+
+    bad = [
+        "INSERT INTO bets (kind, stake, odds_decimal) VALUES ('teaser', 10, 2)",
+        "INSERT INTO bets (kind, stake, odds_decimal) VALUES ('single', 0, 2)",
+        "INSERT INTO bets (kind, stake, odds_decimal) VALUES ('single', 10, 1)",
+        "INSERT INTO bets (kind, stake, odds_decimal, status) VALUES ('single', 10, 2, 'manual')",
+        "INSERT INTO bets (kind, stake, odds_decimal, model_probability) VALUES ('single', 10, 2, 1)",
+        "INSERT INTO bets (kind, stake, odds_decimal, payout) VALUES ('single', 10, 2, -1)",
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (1, 1, 'props', 'x', 'x', 2)",
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (1, 1, 'other', 'x', 'x', 1.001)",
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (1, 1, 'other', 'x', 'x', 1002)",
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal, status) "
+        "VALUES (1, 1, 'other', 'x', 'x', 2, 'pending')",
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (1, 99, 'other', 'x', 'x', 2)",
+    ]
+    for stmt in bad:
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(stmt)
+    # A fight with ledger legs cannot be deleted from under them.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM fights WHERE id = 1")
+    conn.close()
 
 
 def test_second_run_is_a_no_op(tmp_path):

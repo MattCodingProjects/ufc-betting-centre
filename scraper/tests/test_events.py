@@ -567,6 +567,32 @@ def test_a_stale_fight_with_manual_odds_is_never_pruned(db, caplog):
             in text)
 
 
+def test_a_stale_fight_with_bet_legs_is_never_pruned(db, caplog):
+    """Bets in the ledger keep their fight: bet_legs is not a FIGHT_DEPENDENT."""
+    assert "bet_legs" not in se.FIGHT_DEPENDENTS
+    listing = _listing(("UFC 999", URL, 10))
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"),
+                                  ("E Eps", "F Phi"), ("G Gam", "H Eta"))})
+    eid = db.execute("SELECT id FROM events").fetchone()[0]
+    bet_on, pruned = _fight_id(db, "C Gamma"), _fight_id(db, "E Eps")
+    fa = db.execute("SELECT fighter_a_id FROM fights WHERE id = ?", (bet_on,)).fetchone()[0]
+    bet_id = db.execute(
+        "INSERT INTO bets (kind, stake, odds_decimal) VALUES ('single', 10, 2.1)").lastrowid
+    db.execute(
+        "INSERT INTO bet_legs (bet_id, fight_id, market, selection, label, odds_decimal) "
+        "VALUES (?, ?, 'moneyline', ?, 'C Gamma', 2.1)", (bet_id, bet_on, f"ml:{fa}"))
+    _add_dependents(db, pruned)
+    db.execute("PRAGMA foreign_keys = ON")
+
+    with caplog.at_level("INFO", logger="scraper.events"):
+        _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("G Gam", "H Eta"))})
+    assert _fights(db, eid) == ["A Alpha vs B Beta", "C Gamma vs D Delta", "G Gam vs H Eta"]
+    assert [tuple(r) for r in db.execute("SELECT fight_id, status FROM bet_legs")] == [(bet_on, "open")]
+    assert db.execute("SELECT status FROM bets").fetchone()[0] == "open"
+    assert "1 bet leg(s) in the ledger" in caplog.text
+    assert f"fight {bet_on} is no longer on the card" in caplog.text
+
+
 @pytest.mark.parametrize("method", ["No Contest", "Draw"])
 def test_a_no_contest_or_draw_clears_the_old_winner(db, method):
     eid, _ = se.upsert_event(db, {"name": "E", "date": "2030-01-01", "location": ""})

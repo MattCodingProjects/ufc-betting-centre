@@ -513,8 +513,9 @@ def prune_stale_fights(db, event_id, fights):
     """Delete fights of the event that the scraped card no longer lists and
     that have no result (no winner and no result method: a Draw or No Contest
     is a result too), with their dependent rows. A fight with manual odds
-    (entered by the user) is never deleted. Returns rows deleted (fights), or
-    0 when pruning was skipped as unsafe."""
+    (entered by the user) or with legs in the bet ledger (bet_legs) is never
+    deleted. Returns rows deleted (fights), or 0 when pruning was skipped as
+    unsafe."""
     if not fights:
         return 0
     listed = _pairing_ids(db, fights)
@@ -538,7 +539,8 @@ def prune_stale_fights(db, event_id, fights):
             "(the card may have parsed incompletely)", event_id, len(stale), len(rows),
         )
         return 0
-    stale = [fid for fid in stale if not _has_manual_odds(db, event_id, fid)]
+    stale = [fid for fid in stale
+             if not _has_manual_odds(db, event_id, fid) and not _has_bets(db, event_id, fid)]
     if not stale:
         return 0
     placeholders = ",".join("?" * len(stale))
@@ -573,6 +575,29 @@ def _has_manual_odds(db, event_id, fight_id):
     log.warning(
         "event %d: fight %d (%s vs %s) is no longer on the card but has %d manual "
         "odds row(s); not deleting it", event_id, fight_id, names[0], names[1], count,
+    )
+    return True
+
+
+def _has_bets(db, event_id, fight_id):
+    """True (and a warning is logged) when bets in the ledger have a leg on the
+    fight. bet_legs is deliberately not in FIGHT_DEPENDENTS: deleting the fight
+    would rewrite the user's betting history, so the fight is kept and the leg
+    stays open until the user settles or voids it by hand."""
+    has_table = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bet_legs'"
+    ).fetchone()
+    if not has_table:
+        return False
+    count = db.execute(
+        "SELECT COUNT(*) FROM bet_legs WHERE fight_id = ?", (fight_id,)
+    ).fetchone()[0]
+    if not count:
+        return False
+    log.warning(
+        "event %d: fight %d is no longer on the card but %d bet leg(s) in the ledger "
+        "reference it; not deleting it (settle or void those bets on /ledger)",
+        event_id, fight_id, count,
     )
     return True
 
