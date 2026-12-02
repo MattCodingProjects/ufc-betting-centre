@@ -28,7 +28,9 @@ and updates it before ending.
 
 - Phase 5 done (dc40ca5..f666e4f): focus rings fixed (block-level card links, parlay selects), mobile overflow fixed on every page at 375/768, skeleton shapes tuned on fighters/critics/parlay, shimmer direction fixed, critics retry/error handling fixed, lint 14 errors to 0. tsc, lint, build all pass.
   - Left alone: PredictionAccuracy pops in with layout shift and no skeleton; CriticPicks / Tale of the Tape / parlay legs crammed at 375; critics event-switch race (stale response can overwrite newer); fighters pages lint passes only because of an unrelated eslint-disable.
-- Stage 2: independent review agent launched.
+- Stage 2: two independent reviewers launched (UI diff, scraper diff).
+  - Scraper review: 3 important (partial Reddit outage wipes posts; one critic source failing deletes the other's picks; no overall deadline vs the 600 s refresh step timeout), 2 severe pre-existing (event renames create duplicate upcoming events; replaced bouts never removed), nits (0.50 pick double counted in accuracy, tests lock in wipe behaviour, ChunkedEncodingError not retried, diacritic-slug fighters never re-fetched). Fixer agent launched for all of these.
+  - Deferred to owner (needs live markup): `fix_name` in scrape_events.py mangles "McGregor" to "Mc Gregor" and cannot split "Reinierde Ridder"; fixing changes fighter name keys and needs a migration. Also verify winner detection assumes blue corner listed first on ufc.com.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
