@@ -52,7 +52,7 @@ export default function FighterHead2Head({
             <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabelA.toUpperCase()}
             </div>
-            <Link href={`/fighters/${fighterA.id}`}>
+            <Link href={`/fighters/${fighterA.id}`} className="block">
               <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterA.name.toUpperCase()}
               </div>
@@ -87,7 +87,7 @@ export default function FighterHead2Head({
             <div className="font-mono text-label-sm text-ufc-gray-2">
               {contextLabelB.toUpperCase()}
             </div>
-            <Link href={`/fighters/${fighterB.id}`}>
+            <Link href={`/fighters/${fighterB.id}`} className="block">
               <div className="font-display text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
                 {fighterB.name.toUpperCase()}
               </div>
