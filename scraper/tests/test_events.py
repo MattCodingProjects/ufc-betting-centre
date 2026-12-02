@@ -532,3 +532,32 @@ def test_pruned_fights_take_their_odds_snapshots_with_them(db):
     _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("E Eps", "F Phi"))})
     assert db.execute("SELECT COUNT(*) FROM fights WHERE id = ?", (stale,)).fetchone()[0] == 0
     assert [r[0] for r in db.execute("SELECT fight_id FROM odds_snapshots")] == [kept]
+
+
+def test_a_stale_fight_with_manual_odds_is_never_pruned(db, caplog):
+    listing = _listing(("UFC 999", URL, 10))
+    _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("C Gamma", "D Delta"),
+                                  ("E Eps", "F Phi"), ("G Gam", "H Eta"))})
+    eid = db.execute("SELECT id FROM events").fetchone()[0]
+    manual, pruned = _fight_id(db, "C Gamma"), _fight_id(db, "E Eps")
+    for fid, source in ((manual, "manual"), (manual, "betmma"), (pruned, "betmma")):
+        fa = db.execute("SELECT fighter_a_id FROM fights WHERE id = ?", (fid,)).fetchone()[0]
+        db.execute(
+            "INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, "
+            "odds_decimal, source) VALUES (?, 'moneyline', ?, ?, 'x', 1.9, ?)",
+            (fid, f"ml:{fa}", fa, source))
+    _add_dependents(db, pruned)
+
+    # Both C Gamma vs D Delta and E Eps vs F Phi drop off the card (for
+    # instance UFC.com corrects a name). The user's manual odds must survive.
+    with caplog.at_level("INFO", logger="scraper.events"):
+        _run(db, listing, {URL: _card(("A Alpha", "B Beta"), ("G Gam", "H Eta"))})
+    assert _fights(db, eid) == ["A Alpha vs B Beta", "C Gamma vs D Delta", "G Gam vs H Eta"]
+    assert db.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fight_id = ?",
+                      (manual,)).fetchone()[0] == 2
+    assert db.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fight_id = ?",
+                      (pruned,)).fetchone()[0] == 0
+    text = caplog.text
+    assert "C Gamma vs D Delta" in text and "1 manual odds row(s)" in text
+    assert ("predictions=1, recommended_bets=1, social_posts=1, odds_snapshots=1"
+            in text)

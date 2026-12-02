@@ -476,8 +476,9 @@ FIGHT_DEPENDENTS = ("predictions", "recommended_bets", "social_posts", "odds_sna
 
 def prune_stale_fights(db, event_id, fights):
     """Delete fights of the event that the scraped card no longer lists and
-    that have no winner, with their dependent rows. Returns rows deleted
-    (fights), or 0 when pruning was skipped as unsafe."""
+    that have no winner, with their dependent rows. A fight with manual odds
+    (entered by the user) is never deleted. Returns rows deleted (fights), or
+    0 when pruning was skipped as unsafe."""
     if not fights:
         return 0
     listed = _pairing_ids(db, fights)
@@ -500,14 +501,43 @@ def prune_stale_fights(db, event_id, fights):
             "(the card may have parsed incompletely)", event_id, len(stale), len(rows),
         )
         return 0
+    stale = [fid for fid in stale if not _has_manual_odds(db, event_id, fid)]
+    if not stale:
+        return 0
     placeholders = ",".join("?" * len(stale))
+    deleted = {}
     with atomic(db):
         for table in FIGHT_DEPENDENTS:
-            db.execute(f"DELETE FROM {table} WHERE fight_id IN ({placeholders})", stale)
+            deleted[table] = db.execute(
+                f"DELETE FROM {table} WHERE fight_id IN ({placeholders})", stale).rowcount
         db.execute(f"DELETE FROM fights WHERE id IN ({placeholders})", stale)
-    log.info("event %d: removed %d fight(s) no longer on the card: ids %s",
-             event_id, len(stale), stale)
+    log.info("event %d: removed %d fight(s) no longer on the card: ids %s; "
+             "dependent rows deleted: %s", event_id, len(stale), stale,
+             ", ".join(f"{t}={n}" for t, n in deleted.items()))
     return len(stale)
+
+
+def _has_manual_odds(db, event_id, fight_id):
+    """True (and a warning is logged) when the fight has odds the user entered
+    by hand (odds_snapshots.source = 'manual'). Pruning would destroy them, so
+    such a fight is kept even when the card no longer lists it."""
+    count = db.execute(
+        "SELECT COUNT(*) FROM odds_snapshots WHERE fight_id = ? AND source = 'manual'",
+        (fight_id,),
+    ).fetchone()[0]
+    if not count:
+        return False
+    names = db.execute(
+        """SELECT fa.name, fb.name FROM fights f
+           JOIN fighters fa ON fa.id = f.fighter_a_id
+           JOIN fighters fb ON fb.id = f.fighter_b_id
+           WHERE f.id = ?""", (fight_id,),
+    ).fetchone()
+    log.warning(
+        "event %d: fight %d (%s vs %s) is no longer on the card but has %d manual "
+        "odds row(s); not deleting it", event_id, fight_id, names[0], names[1], count,
+    )
+    return True
 
 
 # ---------------------------------------------------------------------------
