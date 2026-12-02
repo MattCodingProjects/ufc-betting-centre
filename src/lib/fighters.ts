@@ -25,16 +25,23 @@ const LETTER_FOLD_RE = new RegExp(`[${Object.keys(LETTER_FOLDS).join("")}]`, "g"
 const COMBINING_MARKS_RE = /[̀-ͯ᪰-᫿᷀-᷿⃐-⃿︠-︯]/g;
 
 /**
- * Lower-cased, accent-free form of a name for matching: NFKD plus mark
- * removal ("é" to "e"), a few letters NFKD leaves alone ("ł" to "l"), and
- * every run of other characters (hyphens, apostrophes, dots) to one space.
+ * Lower-cased, accent-free letters: NFKD plus mark removal ("é" to "e") and
+ * a few letters NFKD leaves alone ("ł" to "l"). Punctuation is kept.
  */
-export function foldText(value: string): string {
+export function foldLetters(value: string): string {
   return value
     .normalize("NFKD")
     .replace(COMBINING_MARKS_RE, "")
     .toLowerCase()
-    .replace(LETTER_FOLD_RE, (ch) => LETTER_FOLDS[ch] ?? ch)
+    .replace(LETTER_FOLD_RE, (ch) => LETTER_FOLDS[ch] ?? ch);
+}
+
+/**
+ * Lower-cased, accent-free form of a name for matching: foldLetters() and
+ * every run of other characters (hyphens, apostrophes, dots) to one space.
+ */
+export function foldText(value: string): string {
+  return foldLetters(value)
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }

@@ -44,6 +44,17 @@ describe("resolveFighter", () => {
     expect(resolveFighter("Bramblewood", { ...SIDES, fighterBName: "Osric Brämblewood" })).toBe(17);
   });
 
+  it("folds letters NFKD leaves alone (ł, ø, ß) like the fighter search", () => {
+    const sides = { fighterAId: 1, fighterAName: "Jan Błachowicz", fighterBId: 2, fighterBName: "Magomed Ankalaev" };
+    expect(resolveFighter("Blachowicz", sides)).toBe(1);
+    expect(resolveFighter("Błachowicz", sides)).toBe(1);
+    expect(resolveFighter("Jan Blachowicz", sides)).toBe(1);
+    expect(parsePick({ label: "Blachowicz to win" }, sides)).toEqual({ kind: "moneyline", fighterId: 1 });
+    expect(parsePick({ label: "Blachowicz by KO/TKO" }, sides)).toEqual({ kind: "method", fighterId: 1, method: "KO/TKO" });
+    expect(resolveFighter("Sorensen", { ...sides, fighterBName: "Mads Sørensen" })).toBe(2);
+    expect(resolveFighter("Strauss", { ...sides, fighterBName: "Karl Strauß" })).toBe(2);
+  });
+
   it("refuses partial words, unknown names and shared surnames", () => {
     expect(resolveFighter("combe", SIDES)).toBeNull();
     expect(resolveFighter("Smith", SIDES)).toBeNull();

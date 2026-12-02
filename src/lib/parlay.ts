@@ -29,6 +29,7 @@
  *   MANUAL: the user marks it WON or LOST.
  */
 
+import { foldLetters } from "./fighters";
 import { normalizeSelection, parseOddsInput, type OddsSource } from "./odds";
 
 /* ---------- picks ---------- */
@@ -75,15 +76,14 @@ export interface PickRef {
 }
 
 /**
- * Lowercase, accents folded, curly apostrophes made straight, and anything
- * other than letters, digits, spaces and - / . + ' & turned into a space.
+ * Lowercase, letters folded as in the fighter search (accents dropped, "ł"
+ * to "l", "ß" to "ss": foldLetters in src/lib/fighters.ts), curly
+ * apostrophes made straight, and anything other than letters, digits,
+ * spaces and - / . + ' & turned into a space.
  */
 function fold(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+  return foldLetters(text)
     .replace(/[\u2018\u2019]/g, "'")
-    .toLowerCase()
     .replace(/[^a-z0-9/\-.+'& ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
