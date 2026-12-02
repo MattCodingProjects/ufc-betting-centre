@@ -74,7 +74,9 @@ export default function FreshnessStrip({ className = "" }: { className?: string 
   const { status, error } = useFreshness();
 
   return (
-    <div
+    // role="list": Safari drops list semantics when list-style is none.
+    <ul
+      role="list"
       className={`flex flex-wrap gap-1.5 font-mono text-label-sm ${className}`}
       data-freshness-strip
       aria-label="Data freshness"
@@ -83,7 +85,7 @@ export default function FreshnessStrip({ className = "" }: { className?: string 
         ? status.scrapers.map((s) => {
             const age = runAge(s, status.generated_at);
             return (
-              <span
+              <li
                 key={s.scraper}
                 data-freshness={s.scraper}
                 data-state={s.state}
@@ -100,16 +102,16 @@ export default function FreshnessStrip({ className = "" }: { className?: string 
                 )}
                 {/* The title tooltip is mouse-only; the same details for everyone else. */}
                 <span className="sr-only">. {chipDetails(s, status.generated_at)}.</span>
-              </span>
+              </li>
             );
           })
         : SCRAPERS.map((key) => (
-            <span key={key} className={`${CHIP} border-ufc-border-soft text-ufc-gray-2`}>
+            <li key={key} className={`${CHIP} border-ufc-border-soft text-ufc-gray-2`}>
               <span aria-hidden className="inline-block w-1.5 h-1.5 bg-ufc-border" />
               {SCRAPER_LABELS[key]}
               <span>{error ? "--" : "..."}</span>
-            </span>
+            </li>
           ))}
-    </div>
+    </ul>
   );
 }
