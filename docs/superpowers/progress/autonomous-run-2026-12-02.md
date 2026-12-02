@@ -23,6 +23,8 @@ and updates it before ending.
 - Iteration 1: setup, deps installed, network survey done.
 - Demo seed added (463f2d1): `python3 scraper/seed_demo.py` (`--reset`, `--remove`). Event 1 upcoming (fights 1 to 12), event 3 deliberately unanalysed, events 4 and 5 past. Fighter 29 is a good profile.
 - Phase 5 agent and scraper-polish agent launched in parallel.
+- Scraper polish round 1 done (0c833de..703bd6b, 9 commits): shared HTTP client with retry/backoff/circuit breaker, structured logging, per-item failure isolation, idempotent upserts, pure parsers, 99 offline pytest tests (`scraper/venv/bin/python -m pytest scraper`). analyze.py: winner row ordering fixed, method_of_victory stored, structured JSON output, default model `claude-opus-5-5` (env `UFC_AI_MODEL`), server-side refusal fallback on. Verified SDK 2.16.0 accepts the params. Backlog item 3 resolved.
+  - Scraper follow-ups: capture real trimmed pages as fixtures once hosts are reachable; drop unused `praw` pin; add `confidence DESC, id` tie-breaker in fight route; tighten `match_fighter` substring fallback; consider Batch API for analyze; Reddit User-Agent.
 
 ## Backlog (app bugs found while seeding, for stage 4)
 
