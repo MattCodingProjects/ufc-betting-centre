@@ -184,7 +184,7 @@ function BoutRow({
         <div className="font-body text-body-sm text-ufc-gray-1 mt-1 break-words">
           <Link
             href={`/events/${bout.event_id}`}
-            className="hover:text-white underline-offset-2 hover:underline transition-colors duration-fast ease-mech"
+            className="inline-block py-1 underline underline-offset-2 hover:text-white transition-colors duration-fast ease-mech"
           >
             {bout.event_name}
           </Link>
