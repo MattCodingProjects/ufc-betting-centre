@@ -1,4 +1,4 @@
-import { enumParam, intParam, jsonError, jsonOk } from "@/lib/api";
+import { enumParam, intParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { EVENT_IS_CURRENT, EVENT_IS_PAST } from "@/lib/eventDates";
 import { compareWeightClasses, matchesQuery, weightClassFromBout, winPct } from "@/lib/fighters";
@@ -89,7 +89,6 @@ const BOUTS_SQL = `
 function textParam(params: URLSearchParams, name: string, max: number) {
   const raw = params.get(name);
   const value = raw === null ? "" : raw.trim();
-  // eslint-disable-next-line no-control-regex
   if (value.length > max || /[\u0000-\u001f\u007f]/.test(value)) {
     return { ok: false as const, response: jsonError(400, `Invalid ${name} (at most ${max} characters)`) };
   }
@@ -118,7 +117,7 @@ const SORTERS: Record<(typeof SORTS)[number], (a: SearchFighter, b: SearchFighte
   },
 };
 
-export async function GET(request: Request) {
+async function searchFighters(request: Request) {
   const params = new URL(request.url).searchParams;
 
   const q = textParam(params, "q", MAX_QUERY);
@@ -210,3 +209,5 @@ export async function GET(request: Request) {
     weight_classes: weightClasses,
   });
 }
+
+export const GET = withErrorHandling("GET /api/fighters/search", searchFighters);

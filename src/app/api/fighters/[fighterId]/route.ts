@@ -1,4 +1,4 @@
-import { idParam, jsonError, jsonOk } from "@/lib/api";
+import { idParam, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { EVENT_IS_CURRENT } from "@/lib/eventDates";
 import { weightClassFromBout } from "@/lib/fighters";
@@ -71,7 +71,7 @@ const BOUTS_SQL = `
   ORDER BY e.date DESC, f.bout_order DESC
 `;
 
-export async function GET(
+async function getFighter(
   _request: Request,
   { params }: { params: Promise<{ fighterId: string }> }
 ) {
@@ -120,3 +120,5 @@ export async function GET(
     streak: computeStreak(history),
   });
 }
+
+export const GET = withErrorHandling("GET /api/fighters/[fighterId]", getFighter);
