@@ -50,6 +50,11 @@ interface RefreshProgress {
   message: string | null;
   /** Colour of the closing message: done with skipped or partial steps is gold. */
   tone: "ok" | "warn" | "error";
+  /**
+   * A clean run's panel collapses after a few seconds; the status region
+   * keeps its text until the next refresh. Failed and partial runs stay open.
+   */
+  collapsed: boolean;
 }
 
 /** Rows on the home value board (the /api/value limit). */
@@ -62,6 +67,7 @@ const IDLE_PROGRESS: RefreshProgress = {
   status: "idle",
   message: null,
   tone: "ok",
+  collapsed: false,
 };
 
 /** step_complete -> StepResult. Older servers send only status. */
@@ -182,11 +188,11 @@ export default function EventsPage() {
     }
   }
 
-  function resetProgressLater(ms: number) {
+  function collapseProgressLater(ms: number) {
     cancelProgressReset();
     resetTimer.current = setTimeout(() => {
       resetTimer.current = null;
-      setProgress(IDLE_PROGRESS);
+      setProgress((prev) => ({ ...prev, collapsed: true }));
     }, ms);
   }
 
@@ -200,7 +206,8 @@ export default function EventsPage() {
       message,
       tone: "error",
     }));
-    resetProgressLater(5000);
+    // Errors stay on screen until the next refresh.
+    cancelProgressReset();
   }
 
   async function handleRefresh() {
@@ -235,6 +242,9 @@ export default function EventsPage() {
       const decoder = new TextDecoder();
       let buffer = "";
       let finished = false;
+      // Local mirror of the plan and results, for the closing outcome.
+      let steps: RefreshStep[] = [];
+      let results: Record<string, StepResult> = {};
 
       while (true) {
         const { done, value } = await reader.read();
@@ -256,34 +266,38 @@ export default function EventsPage() {
           }
 
           if (data.type === "plan" && Array.isArray(data.steps)) {
-            const steps: RefreshStep[] = data.steps.map(
+            const planned: RefreshStep[] = data.steps.map(
               (s: { key: unknown; name: unknown }) => ({
                 key: String(s.key),
                 name: String(s.name),
               })
             );
-            setProgress((prev) => ({ ...prev, steps }));
+            steps = planned;
+            setProgress((prev) => ({ ...prev, steps: planned }));
           } else if (data.type === "progress") {
             setProgress((prev) => ({ ...prev, currentKey: String(data.key) }));
           } else if (data.type === "step_complete") {
             const result = stepResultOf(data);
+            results = { ...results, [String(data.key)]: result };
             setProgress((prev) => ({
               ...prev,
               results: { ...prev.results, [String(data.key)]: result },
             }));
           } else if (data.type === "done") {
             finished = true;
+            const outcome = doneMessage(steps, results);
             setProgress((prev) => ({
               ...prev,
               currentKey: null,
               status: "done",
-              ...doneMessage(prev.steps, prev.results),
+              ...outcome,
             }));
             await Promise.all([
               loadEvents({ silent: events.length > 0 }),
               loadValue({ silent: true }),
             ]);
-            resetProgressLater(4000);
+            // Only a clean run collapses; failures and partial runs stay open.
+            if (outcome.tone === "ok") collapseProgressLater(4000);
           }
         }
       }
@@ -316,6 +330,10 @@ export default function EventsPage() {
         ? (completedCount / totalSteps) * 100
         : 0;
 
+  const showPanel =
+    !progress.collapsed &&
+    (isRunning || progress.status === "done" || progress.status === "error");
+
   const [nextEvent, ...restEvents] = events;
 
   return (
@@ -342,113 +360,134 @@ export default function EventsPage() {
 
       <FreshnessStrip className="-mt-3 mb-6" />
 
-      {/* Refresh progress panel */}
-      {(isRunning ||
-        progress.status === "done" ||
-        progress.status === "error") && (
-        <div className="border border-ufc-border bg-ufc-dark p-4 mb-6">
-          <div className="w-full bg-ufc-darker h-2 mb-3 overflow-hidden">
+      {/* Refresh progress panel. The wrapper and its status line are always
+          mounted, so each change is announced and the last outcome stays
+          readable (visually hidden) after a clean run's panel collapses. */}
+      <div className={showPanel ? "border border-ufc-border bg-ufc-dark p-4 mb-6" : undefined}>
+        {showPanel && (
+          <>
             <div
-              className={`h-full transition-all duration-rare ease-out-mech ${
-                progress.status === "error"
-                  ? "bg-ufc-red"
-                  : progress.status === "done"
-                    ? "bg-ufc-teal"
-                    : "bg-ufc-gold"
-              }`}
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-          {totalSteps > 0 && (
-            <div className="font-mono text-label-sm text-ufc-gray-2 mb-2">
-              {completedCount} / {totalSteps} STEPS
+              role="progressbar"
+              aria-label="Refresh progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progressPercent)}
+              aria-valuetext={
+                totalSteps > 0 ? `${completedCount} of ${totalSteps} steps` : "Starting"
+              }
+              className="w-full bg-ufc-darker h-2 mb-3 overflow-hidden"
+            >
+              <div
+                className={`h-full transition-all duration-rare ease-out-mech ${
+                  progress.status === "error"
+                    ? "bg-ufc-red"
+                    : progress.status === "done"
+                      ? "bg-ufc-teal"
+                      : "bg-ufc-gold"
+                }`}
+                style={{ width: `${progressPercent}%` }}
+              />
             </div>
-          )}
-          <div className="space-y-1">
-            {progress.steps.map((st) => {
-              const result = progress.results[st.key];
-              const completed = !!result;
-              const failed = result?.status === "error";
-              const skipped = result?.status === "skipped";
-              const partial = result?.status === "partial";
-              const errorTail = failed ? result.errorTail : null;
-              const isCurrent =
-                isRunning && progress.currentKey === st.key && !completed;
-              return (
-                <div
-                  key={st.key}
-                  data-refresh-step={st.key}
-                  data-step-status={result?.status}
-                  className="font-mono text-label-sm"
-                >
-                  <div className="flex flex-wrap items-center gap-x-2">
-                    {skipped ? (
-                      <span className="text-ufc-gold">-</span>
-                    ) : completed ? (
+            {totalSteps > 0 && (
+              <div aria-hidden="true" className="font-mono text-label-sm text-ufc-gray-2 mb-2">
+                {completedCount} / {totalSteps} STEPS
+              </div>
+            )}
+            <div className="space-y-1">
+              {progress.steps.map((st) => {
+                const result = progress.results[st.key];
+                const completed = !!result;
+                const failed = result?.status === "error";
+                const skipped = result?.status === "skipped";
+                const partial = result?.status === "partial";
+                const errorTail = failed ? result.errorTail : null;
+                const isCurrent =
+                  isRunning && progress.currentKey === st.key && !completed;
+                return (
+                  <div
+                    key={st.key}
+                    data-refresh-step={st.key}
+                    data-step-status={result?.status}
+                    className="font-mono text-label-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      {skipped ? (
+                        <span className="text-ufc-gold">-</span>
+                      ) : completed ? (
+                        <span
+                          className={
+                            failed
+                              ? "text-ufc-red"
+                              : partial
+                                ? "text-ufc-gold"
+                                : "text-ufc-teal"
+                          }
+                        >
+                          {failed ? "✗" : "✓"}
+                        </span>
+                      ) : isCurrent ? (
+                        <span className="text-ufc-gold animate-pulse">●</span>
+                      ) : (
+                        <span className="text-ufc-gray-2">○</span>
+                      )}
                       <span
                         className={
-                          failed
-                            ? "text-ufc-red"
-                            : partial
-                              ? "text-ufc-gold"
-                              : "text-ufc-teal"
+                          completed
+                            ? failed
+                              ? "text-ufc-red"
+                              : "text-ufc-gray-1"
+                            : isCurrent
+                              ? "text-white"
+                              : "text-ufc-gray-2"
                         }
                       >
-                        {failed ? "✗" : "✓"}
+                        {st.name.toUpperCase()}
                       </span>
-                    ) : isCurrent ? (
-                      <span className="text-ufc-gold animate-pulse">●</span>
-                    ) : (
-                      <span className="text-ufc-gray-2">○</span>
-                    )}
-                    <span
-                      className={
-                        completed
-                          ? failed
-                            ? "text-ufc-red"
-                            : "text-ufc-gray-1"
-                          : isCurrent
-                            ? "text-white"
-                            : "text-ufc-gray-2"
-                      }
-                    >
-                      {st.name.toUpperCase()}
-                    </span>
-                    {skipped && (
-                      <span className="text-ufc-gold" data-step-badge>
-                        SKIPPED{result.skipLabel ? ` · ${result.skipLabel}` : ""}
-                      </span>
-                    )}
-                    {partial && (
-                      <span className="text-ufc-gold" data-step-badge>
-                        PARTIAL
-                      </span>
+                      {skipped && (
+                        <span className="text-ufc-gold" data-step-badge>
+                          SKIPPED{result.skipLabel ? ` · ${result.skipLabel}` : ""}
+                        </span>
+                      )}
+                      {partial && (
+                        <span className="text-ufc-gold" data-step-badge>
+                          PARTIAL
+                        </span>
+                      )}
+                    </div>
+                    {errorTail && (
+                      <div className="font-mono text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
+                        {errorTail}
+                      </div>
                     )}
                   </div>
-                  {errorTail && (
-                    <div className="font-mono text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
-                      {errorTail}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {progress.message && (
-            <p
-              className={`font-mono text-label-sm mt-3 ${
-                progress.tone === "error"
-                  ? "text-ufc-red"
-                  : progress.tone === "warn"
-                    ? "text-ufc-gold"
-                    : "text-ufc-teal"
-              }`}
-            >
-              {progress.message.toUpperCase()}
-            </p>
+                );
+              })}
+            </div>
+          </>
+        )}
+        <p
+          role="status"
+          className={
+            showPanel && progress.message
+              ? `font-mono text-label-sm uppercase mt-3 ${
+                  progress.tone === "error"
+                    ? "text-ufc-red"
+                    : progress.tone === "warn"
+                      ? "text-ufc-gold"
+                      : "text-ufc-teal"
+                }`
+              : "sr-only"
+          }
+        >
+          {isRunning ? "Refreshing data." : progress.message}
+          {totalSteps > 0 && (
+            <span className="sr-only">
+              {" "}
+              {completedCount} / {totalSteps} steps.
+            </span>
           )}
-        </div>
-      )}
+        </p>
+      </div>
 
       {loading ? (
         <Skeleton kind="card" count={3} />
