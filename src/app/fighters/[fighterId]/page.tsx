@@ -114,8 +114,8 @@ export default function FighterProfilePage() {
   function stat(label: string, value: number | string | null, suffix = "") {
     return (
       <div className="bg-ufc-dark p-3 text-center">
-        <p className="text-label-sm text-ufc-gray-1 uppercase">{label}</p>
-        <p className="text-mono-data tabular-nums text-white font-bold">{value != null ? `${value}${suffix}` : "—"}</p>
+        <p className="font-mono text-label-sm text-ufc-gray-1 uppercase">{label}</p>
+        <p className="font-mono text-mono-data tabular-nums text-white font-bold">{value != null ? `${value}${suffix}` : "—"}</p>
       </div>
     );
   }
@@ -153,14 +153,14 @@ export default function FighterProfilePage() {
         </div>
       </div>
 
-      <h2 className="text-label-md text-ufc-gold mb-3">Physical</h2>
+      <h2 className="font-mono text-label-md uppercase text-ufc-gold mb-3">Physical</h2>
       <div className="grid grid-cols-3 gap-3 mb-8">
         {stat("Height", fighter.height)}
         {stat("Reach", fighter.reach)}
         {stat("Age", fighter.dob ? String(Math.floor((Date.now() - new Date(fighter.dob).getTime()) / 31557600000)) : null)}
       </div>
 
-      <h2 className="text-label-md text-ufc-gold mb-3">Performance Stats</h2>
+      <h2 className="font-mono text-label-md uppercase text-ufc-gold mb-3">Performance Stats</h2>
       <div className="grid grid-cols-3 gap-3 mb-8">
         {stat("Sig Str/Min", fighter.sig_strikes_per_min)}
         {stat("Str Accuracy", fighter.striking_accuracy, "%")}
@@ -173,7 +173,7 @@ export default function FighterProfilePage() {
 
       {recentFights.length > 0 && (
         <>
-          <h2 className="text-label-md text-ufc-gold mb-3">Recent Fights</h2>
+          <h2 className="font-mono text-label-md uppercase text-ufc-gold mb-3">Recent Fights</h2>
           <div className="flex flex-col gap-2">
             {recentFights.map((f) => (
               <div key={f.id} className="card flex justify-between items-center">

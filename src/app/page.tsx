@@ -270,7 +270,7 @@ export default function EventsPage() {
                     </span>
                   </div>
                   {errorTail && (
-                    <div className="text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
+                    <div className="font-mono text-ufc-red/80 ml-4 mt-0.5 text-label-sm break-all">
                       {errorTail}
                     </div>
                   )}

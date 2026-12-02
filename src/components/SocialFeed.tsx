@@ -48,7 +48,7 @@ export default function SocialFeed({ posts }: Props) {
                 {platformLabel} · {timeAgo(post.posted_at)}
               </span>
             </div>
-            <p className="font-body text-mono-data text-ufc-gray-1 mt-2">
+            <p className="font-mono text-mono-data tabular-nums text-ufc-gray-1 mt-2">
               {post.content}
             </p>
           </a>

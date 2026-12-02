@@ -160,7 +160,7 @@ export default function FightersIndexPage() {
                   <div className="font-display text-display-md text-white uppercase leading-none">
                     {ev.name}
                   </div>
-                  <div className="font-mono text-label-sm text-ufc-gray-2 mt-1">
+                  <div className="font-mono text-label-sm uppercase text-ufc-gray-2 mt-1">
                     {formatDate(ev.date)}
                     {ev.venue ? ` · ${ev.venue}` : ""}
                   </div>
