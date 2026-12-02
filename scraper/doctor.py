@@ -386,7 +386,7 @@ def eval_ddg(html, event_date=""):
         Check("result links", PASS if results else WARN, len(results),
               _short(results[0].get_text(strip=True)) if results else "", "a.result__a",
               "diagnostic only; the scraper reads raw URLs"),
-        Check("picks article URLs", status, len(urls), _short(picked or "", 100),
+        Check("picks article URLs", status, len(urls), _short(picked or "", 250),
               "JUNKIE_URL_RE + pick_junkie_article_url", note),
     ]
     return checks, {"url": picked}
