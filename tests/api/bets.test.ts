@@ -424,6 +424,27 @@ describe("PATCH /api/bets/[id]", () => {
     expect(listed.legs[0].status).toBe("won");
   });
 
+  it("settles a parlay with a hand-voided leg at the stake times the other legs' prices", async () => {
+    const [a, b] = [decidedFights()[6], decidedFights()[7]];
+    const bet = (
+      await create({
+        stake: 10,
+        legs: [
+          { fightId: a.id, fighterId: a.winner_id, odds: 1.8 },
+          { fightId: b.id, selection: "Fighter lands a spinning back fist", odds: 5 },
+        ],
+      })
+    ).body;
+    expect(bet.status).toBe("open");
+    expect(bet.legs.map((l) => l.status)).toEqual(["won", "manual"]);
+    const res = await patch(bet.id, { legs: [{ id: bet.legs[1].id, status: "void" }] });
+    expect(res.body).toMatchObject({ status: "won", payout: 18 });
+    expect(res.body.legs.map((l) => l.status)).toEqual(["won", "void"]);
+    // The void mark survives the next grading pass.
+    const listed = (await list("?limit=200")).body.bets.find((x) => x.id === bet.id)!;
+    expect(listed).toMatchObject({ status: "won", payout: 18 });
+  });
+
   it("reopening clears a hand grade: a GRADE IT leg asks again, an auto leg re-grades", async () => {
     const f = decidedFights()[5];
     const bet = (await create({ stake: 10, legs: [{ fightId: f.id, selection: "Fighter lands a spinning back fist", odds: 3 }] })).body;

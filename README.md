@@ -80,7 +80,7 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     moneyline part) is MANUAL, since books settle those differently. A No
     Contest voids every leg on the fight, and void legs drop out of the
     price. A leg the grader cannot settle (an unrecognised pick, a result
-    without round or time) is MANUAL: you mark it WON or LOST.
+    without round or time) is MANUAL: you mark it WON, LOST or VOID.
 - **Bet ledger** (`/ledger`): LOG BET on the fight page's value cards (the
   moneyline at the current price, with the Kelly stake prefilled), on each
   recommended bet, and LOG PARLAY on the parlay slip (every leg at its slip
@@ -100,8 +100,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     leg that is not void won, otherwise OPEN. Payout is the stake times the
     product of the prices of the legs that are not void when won, the stake
     when void, 0 when lost. A leg the grader cannot read is GRADE IT: mark it
-    WON or LOST on the bet. Settled bets are stored and not re-graded unless
-    you reopen them.
+    WON, LOST or VOID on the bet (a void leg drops out of a parlay's price).
+    Settled bets are stored and not re-graded unless you reopen them.
   - **CLV** (closing line value) of a leg is `price taken / closing price - 1`,
     where the closing price is the last price recorded for the same selection
     (`odds_snapshots`) before the event starts, taken as 22:00 UTC on the event

@@ -26,7 +26,7 @@
  *   the pick MANUAL whatever the other parts did, because books settle a
  *   partly void combination differently (void, reduced, or lost).
  * - Anything else, or a final result missing the data a rule needs, is
- *   MANUAL: the user marks it WON or LOST.
+ *   MANUAL: the user marks it WON, LOST or VOID.
  */
 
 import { foldLetters } from "./fighters";

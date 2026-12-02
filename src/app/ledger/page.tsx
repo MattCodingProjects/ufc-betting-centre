@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import BankrollChart from "@/components/BankrollChart";
+import LegGradeButtons, { type HandGrade } from "@/components/LegGradeButtons";
 import PageTitle from "@/components/PageTitle";
 import SectionRule from "@/components/SectionRule";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -159,7 +160,7 @@ function LegRow({
   fmt: (d: number) => string;
   showChip: boolean;
   canGrade: boolean;
-  onGrade: (status: "won" | "lost") => void;
+  onGrade: (status: HandGrade) => void;
   busy: boolean;
 }) {
   const href = leg.eventId !== null ? `/events/${leg.eventId}/fights/${leg.fightId}` : null;
@@ -194,17 +195,7 @@ function LegRow({
           "NO CLOSING PRICE"
         )}
       </div>
-      {canGrade && leg.status === "manual" && (
-        <div className="flex flex-wrap items-center gap-2 mt-2">
-          <span className="font-mono text-label-sm text-ufc-gold">CAN&apos;T AUTO-GRADE:</span>
-          {(["won", "lost"] as const).map((v) => (
-            <button key={v} type="button" disabled={busy} onClick={() => onGrade(v)} className={BTN}>
-              {v.toUpperCase()}
-              <span className="sr-only"> for {leg.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {canGrade && leg.status === "manual" && <LegGradeButtons label={leg.label} busy={busy} onGrade={onGrade} />}
     </li>
   );
 }
