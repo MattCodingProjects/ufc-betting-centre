@@ -33,7 +33,11 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
 - **Critics** (`/critics`): a pick matrix per event (past events show the
   winner and a hit or miss per cell) and a leaderboard of critics, the AI and
   the critic consensus, ranked by the 95% Wilson lower bound of their hit rate,
-  with record, units won on priced picks and recent form.
+  with record, units won on priced picks and recent form. A HOW TO READ key
+  spells out the matrix colours (teal and red picks are the left and right
+  fighter before a result; on a fight page they mean WITH AI and VS AI), and
+  the teal header name is tagged CONSENSUS or WINNER. On a phone the event
+  chips are one sideways-scrolling row.
 - **Accuracy** (`/accuracy`): the AI's hit rate, Brier score and log loss, a
   calibration chart, breakdowns by card position, weight class, method and
   event, and baselines (coin flip, critic consensus, market favourite).
@@ -63,10 +67,16 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
 - **Parlay builder** (`/parlay`): build a slip from upcoming fights (AI
   moneyline sides, Claude's recommended bets and the inverse of
   single-condition rounds and distance picks; combined picks such as
-  "X ML + Over 1.5 rounds" have no inverse). Each leg takes its latest
-  recorded price, which you can edit (American or decimal). The slip shows
-  the combined price and probability, payout, EV and a Kelly stake from the
-  value panel's bankroll settings, and is kept in localStorage.
+  "X ML + Over 1.5 rounds" have no inverse). A recommendation that backs the
+  same bet as another market (Claude recommending the AI's moneyline side)
+  is listed once, keeping the one with a price and a model probability. Each
+  leg takes its latest recorded price, which you can edit (American or
+  decimal); the decimal price is kept exactly as entered or scraped. The slip
+  shows the combined price and probability, payout, EV, edge vs the implied
+  probability of the combined price (vig not removed) and a Kelly stake from
+  the value panel's bankroll settings, and is kept in localStorage. After
+  LOG PARLAY the page offers CLEAR SLIP, and it warns when the identical
+  slip is already open in the ledger.
   - **Blocked legs**: a leg already on the slip, or one that cannot win
     together with a leg on it (both moneyline sides, a pick and its inverse,
     "A by KO/TKO" with "B to win", "Over 3.5 rounds" with "goes the
@@ -75,8 +85,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     five rounds from its card position, so legs that both win on a decision
     after three rounds (such as "Under 4.5 rounds" and "goes the distance")
     stay allowed there.
-  - **Correlated legs**: two legs on the same fight are flagged and Kelly is
-    off for the slip, because multiplying their probabilities is wrong.
+  - **Correlated legs**: two legs on the same fight are flagged, EV and edge
+    are greyed out as UNRELIABLE (CORRELATED LEGS) and Kelly is off for the
+    slip, because multiplying their probabilities is wrong.
   - **Grading** once a fight is final: moneyline legs win or lose, and a
     Draw voids them; method legs win only when that fighter wins by that
     method (a Draw or a DQ loses); rounds legs compare the elapsed time with
@@ -108,7 +119,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   every bet with its legs, status, payout and CLV. Open bets can be settled
   WON, LOST or VOID by hand or deleted; settled ones can be reopened, which
   clears every hand grade on the bet so its legs are graded again from the
-  fight results (a GRADE IT leg asks again).
+  fight results (a GRADE IT leg asks again). A leg still ungraded on a bet
+  settled by hand shows SETTLED BY HAND, and a void leg, or any leg of a void
+  bet, shows CLV N/A (VOID) like the bet.
   - **Auto-settlement**: each time the ledger loads, the legs of open bets are
     graded against the fight results with the parlay builder's rules
     (`gradeLeg`, so a Draw or No Contest voids a moneyline leg). A bet is
@@ -130,7 +143,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   - **Kept fights**: a fight that drops off a scraped card is not deleted
     while ledger legs reference it (the scraper logs a warning); settle or
     void that bet by hand.
-- **Freshness**: the navbar shows LAST SYNC with its age (teal fresh, gold
+- **Freshness**: the navbar shows LAST SYNC with its age ("3 MIN", "2 H",
+  "1 D" ago; teal fresh, gold
   stale, red failed; click or press it to open a panel with each scraper's
   state and age, Escape closes it), and the home page shows one chip per
   scraper. Every scraper run is recorded in `scraper_runs`.
