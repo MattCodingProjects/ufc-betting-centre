@@ -70,6 +70,83 @@ function setQuery(update: Record<string, string | null>, mode: "push" | "replace
   else window.history.replaceState(null, "", url);
 }
 
+/** The words behind a teal header name: WINNER, or CONSENSUS before a result. */
+function SideTag({ show, winner }: { show: boolean; winner: boolean }) {
+  if (!show) return null;
+  return (
+    <span className="block font-mono text-label-sm text-ufc-teal tracking-[2px]" data-testid="side-tag">
+      <span className="sr-only"> (</span>
+      {winner ? "WINNER" : "CONSENSUS"}
+      <span className="sr-only">)</span>
+    </span>
+  );
+}
+
+/** A small colour square for the key; the words beside it carry the meaning. */
+function Swatch({ className }: { className: string }) {
+  return <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 shrink-0 ${className}`} />;
+}
+
+/**
+ * Visible key for the matrix colours. Teal and red mean the left and right
+ * fighter here, but WITH AI and VS AI on a fight page, so every colour is
+ * also spelled out in words (and the header names carry a CONSENSUS or
+ * WINNER tag).
+ */
+function MatrixKey({ results }: { results: boolean }) {
+  const item = "flex items-center gap-1.5";
+  return (
+    <div className="mb-5 border border-ufc-border-soft px-3 py-2" data-testid="matrix-key">
+      <h3 className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px] font-normal">HOW TO READ THE MATRIX</h3>
+      <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-label-sm text-ufc-gray-1">
+        {results ? (
+          <>
+            <li className={item}>
+              <span aria-hidden="true" className="text-ufc-teal font-bold">✓</span>
+              <span>
+                <span className="text-ufc-teal">TEAL NAME</span>: RIGHT PICK
+              </span>
+            </li>
+            <li className={item}>
+              <span aria-hidden="true" className="text-ufc-red font-bold">✗</span>
+              <span>GREY NAME: WRONG PICK</span>
+            </li>
+            <li className={item}>
+              <Swatch className="bg-ufc-teal" />
+              <span>TEAL HEADER NAME: THE WINNER</span>
+            </li>
+          </>
+        ) : (
+          <>
+            <li className={item}>
+              <Swatch className="bg-ufc-teal" />
+              <span>TEAL PICK: LEFT FIGHTER</span>
+            </li>
+            <li className={item}>
+              <Swatch className="bg-ufc-red" />
+              <span>RED PICK: RIGHT FIGHTER</span>
+            </li>
+            <li className={item}>
+              <Swatch className="bg-ufc-teal" />
+              <span>TEAL HEADER NAME: CRITICS&apos; CONSENSUS PICK</span>
+            </li>
+          </>
+        )}
+        <li className={item}>
+          <span aria-hidden="true" className="inline-flex shrink-0">
+            <Swatch className="bg-ufc-teal" />
+            <Swatch className="bg-ufc-red" />
+          </span>
+          <span>BAR: HOW MANY CRITICS PICKED EACH SIDE (LEFT, RIGHT)</span>
+        </li>
+      </ul>
+      <p className="mt-1.5 font-mono text-label-sm text-ufc-gray-2">
+        ON A FIGHT PAGE TEAL AND RED MEAN WITH AI AND VS AI, WRITTEN UNDER EACH PICK.
+      </p>
+    </div>
+  );
+}
+
 function resultLabel(f: FightSummary): string | null {
   if (!f.result_method) return null;
   const parts = [f.result_method.toUpperCase()];
@@ -183,6 +260,7 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
   const [failure, setFailure] = useState<{ key: string; notFound: boolean } | null>(null);
   const [cardAttempt, setCardAttempt] = useState(0);
   const requestToken = useRef(0);
+  const chipStrip = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -248,6 +326,20 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
       });
     return () => controller.abort();
   }, [selectedEventId, requestKey]);
+
+  // On a phone the chips are one scrolling row: bring the selected one into
+  // view (horizontally only, so the page itself does not jump).
+  const chipCount = events?.length ?? 0;
+  useEffect(() => {
+    const strip = chipStrip.current;
+    if (!strip || selectedEventId === null || strip.scrollWidth <= strip.clientWidth) return;
+    const chip = strip.querySelector<HTMLElement>(`[data-event-id="${selectedEventId}"]`);
+    if (!chip) return;
+    const left = chip.offsetLeft - strip.offsetLeft;
+    if (left < strip.scrollLeft || left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = Math.max(0, left - 16);
+    }
+  }, [selectedEventId, chipCount]);
 
   function selectEvent(id: number) {
     if (id === selectedEventId) return;
@@ -345,7 +437,15 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
         {cardStatus}
       </p>
       {chips.length > 0 && (
-        <div className="mb-8 flex flex-wrap gap-2">
+        // Phones: one row that scrolls sideways (the chips stay buttons, so
+        // Tab reaches each and scrolls it into view); wider screens wrap.
+        <div
+          ref={chipStrip}
+          role="group"
+          aria-label="Event"
+          className="mb-8 flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible snap-x snap-proximity -mx-1 px-1 py-1 sm:m-0 sm:p-0"
+          data-testid="event-chips"
+        >
           {chips.map((ev) => {
             const active = ev.id === selectedEventId;
             return (
@@ -355,13 +455,13 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => selectEvent(ev.id)}
-                className={`group max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
+                className={`group shrink-0 snap-start max-w-[15rem] sm:max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
                     ? "bg-ufc-red-deep border-ufc-red-deep text-white"
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
                 }`}
               >
-                <span className="block font-bold">{ev.name.toUpperCase()}</span>
+                <span className="block font-bold truncate sm:whitespace-normal">{ev.name.toUpperCase()}</span>
                 <span
                   className={`block text-label-sm ${
                     active ? "" : "text-ufc-gray-2 group-hover:text-white"
@@ -470,6 +570,8 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
             </div>
           )}
 
+          <MatrixKey results={showResults} />
+
           <div className="space-y-5">
             {fights.map((fight) => {
               const consensus = getConsensus(fight);
@@ -505,7 +607,7 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                       className={`text-right font-display text-display-sm tracking-wide uppercase ${nameClass("A")}`}
                     >
                       {fight.fighter_a_name}
-                      {winnerSide === "A" && <span className="sr-only"> (winner)</span>}
+                      <SideTag show={highlight === "A"} winner={winnerSide !== null} />
                     </span>
                     <span className="font-mono text-label-sm text-ufc-gray-2 tracking-[2px]">
                       {" "}VS{" "}
@@ -514,7 +616,7 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                       className={`text-left font-display text-display-sm tracking-wide uppercase ${nameClass("B")}`}
                     >
                       {fight.fighter_b_name}
-                      {winnerSide === "B" && <span className="sr-only"> (winner)</span>}
+                      <SideTag show={highlight === "B"} winner={winnerSide !== null} />
                     </span>
                   </h3>
 
