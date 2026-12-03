@@ -12,7 +12,8 @@ import LiveStatus, { NO_ANNOUNCEMENT, announce } from "@/components/ui/LiveStatu
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useBankroll } from "@/lib/useBankroll";
 import { formatMoney, formatOdds, formatSignedMoney, type OddsFormat } from "@/lib/odds";
-import type { BetLegView, BetStatus, BetView, BetsResponse, BetsSummary, LegStatus } from "@/lib/bets";
+import type { BetLegView, BetStatus, BetView, BetsResponse, BetsSummary } from "@/lib/bets";
+import { legChipStatus, legClvVoid, type ChipStatus } from "@/lib/ledgerView";
 
 const FILTERS: { key: BetStatus | "all"; label: string }[] = [
   { key: "all", label: "ALL" },
@@ -22,12 +23,13 @@ const FILTERS: { key: BetStatus | "all"; label: string }[] = [
   { key: "void", label: "VOID" },
 ];
 
-const CHIP: Record<LegStatus, { label: string; cls: string }> = {
+const CHIP: Record<ChipStatus, { label: string; cls: string }> = {
   open: { label: "OPEN", cls: "border-white text-white" },
   won: { label: "WON", cls: "border-ufc-green text-ufc-green" },
   lost: { label: "LOST", cls: "border-ufc-red text-ufc-red" },
   void: { label: "VOID", cls: "border-ufc-gray-1 text-ufc-gray-1" },
   manual: { label: "GRADE IT", cls: "border-ufc-gold text-ufc-gold" },
+  hand: { label: "SETTLED BY HAND", cls: "border-ufc-gray-1 text-ufc-gray-1" },
 };
 
 const BTN =
@@ -53,7 +55,7 @@ function when(iso: string): string {
     .toUpperCase();
 }
 
-function Chip({ status }: { status: LegStatus }) {
+function Chip({ status }: { status: ChipStatus }) {
   const c = CHIP[status];
   return (
     <span
@@ -151,24 +153,31 @@ function CurveTable({ start, data }: { start: number; data: BetsResponse["curve"
 
 function LegRow({
   leg,
+  bet,
   fmt,
-  showChip,
   canGrade,
   onGrade,
   busy,
 }: {
   leg: BetLegView;
+  bet: BetView;
   fmt: (d: number) => string;
-  showChip: boolean;
   canGrade: boolean;
   onGrade: (status: HandGrade) => void;
   busy: boolean;
 }) {
   const href = leg.eventId !== null ? `/events/${leg.eventId}/fights/${leg.fightId}` : null;
+  const chip = legChipStatus(leg, bet);
+  const showChip = bet.kind === "parlay" || chip === "manual" || chip === "hand";
+  const clvVoid = legClvVoid(leg, bet);
   return (
-    <li className="border-t border-ufc-border-soft pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 min-w-0">
+    <li
+      className="border-t border-ufc-border-soft pt-2 mt-2 first:border-0 first:pt-0 first:mt-0 min-w-0"
+      data-testid="bet-leg"
+      data-leg-status={chip}
+    >
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        {showChip && <Chip status={leg.status} />}
+        {showChip && <Chip status={chip} />}
         <span className="font-display text-display-sm text-white leading-none break-words min-w-0">
           {leg.label.toUpperCase()}
         </span>
@@ -190,7 +199,15 @@ function LegRow({
           <>
             {leg.closingFinal ? "CLOSE" : "LATEST"} {fmt(leg.closingOdds)}
             {" · CLV "}
-            <span className={tone(leg.clv)}>{signedPct(leg.clv)}</span>
+            {clvVoid ? (
+              <span className="text-ufc-gray-2" data-testid="leg-clv">
+                N/A (VOID)
+              </span>
+            ) : (
+              <span className={tone(leg.clv)} data-testid="leg-clv">
+                {signedPct(leg.clv)}
+              </span>
+            )}
           </>
         ) : (
           "NO CLOSING PRICE"
@@ -275,8 +292,8 @@ function BetCard({
             <LegRow
               key={leg.id}
               leg={leg}
+              bet={bet}
               fmt={fmt}
-              showChip={bet.kind === "parlay" || leg.status === "manual"}
               canGrade={bet.status === "open"}
               busy={busy}
               onGrade={(status) => patch({ legs: [{ id: leg.id, status }] }, `Leg marked ${status}.`, null)}
@@ -306,8 +323,18 @@ function BetCard({
             </dd>
           </div>
           <div className="min-w-0 col-span-2">
-            <dt className="text-label-sm text-ufc-gray-2">CLV{bet.clv !== null && !bet.clvFinal ? " · LIVE" : ""}</dt>
-            <dd className={`text-mono-data tabular-nums mt-1 ${tone(bet.clv)}`}>{signedPct(bet.clv)}</dd>
+            <dt className="text-label-sm text-ufc-gray-2">
+              CLV{bet.status !== "void" && bet.clv !== null && !bet.clvFinal ? " · LIVE" : ""}
+            </dt>
+            {bet.status === "void" ? (
+              <dd className="text-mono-data tabular-nums mt-1 text-ufc-gray-2" data-testid="bet-clv">
+                N/A<span className="font-mono text-label-sm"> · VOID</span>
+              </dd>
+            ) : (
+              <dd className={`text-mono-data tabular-nums mt-1 ${tone(bet.clv)}`} data-testid="bet-clv">
+                {signedPct(bet.clv)}
+              </dd>
+            )}
           </div>
         </dl>
       </div>
