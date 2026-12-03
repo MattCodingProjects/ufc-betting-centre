@@ -179,7 +179,7 @@ export interface BetView {
   profit: number | null;
   note: string | null;
   book: string | null;
-  /** Bet CLV (see betClv), or null. */
+  /** Bet CLV (see betClv), or null; always null for a void bet (its card reads N/A · VOID). */
   clv: number | null;
   /** True when every leg's closing price is final. */
   clvFinal: boolean;
@@ -203,7 +203,7 @@ export interface BetsSummary {
   roi: number | null;
   /** won / (won + lost), or null before any is graded. */
   winRate: number | null;
-  /** Mean bet CLV over bets whose closing line is final, or null. */
+  /** Mean bet CLV over bets whose closing line is final (void bets excluded), or null. */
   avgClv: number | null;
   /** Bets counted in avgClv. */
   clvBets: number;
@@ -241,7 +241,10 @@ export function summarize(bets: readonly BetView[]): BetsSummary {
   const gradedStake = graded.reduce((s, b) => s + b.stake, 0);
   const won = count("won");
   const lost = count("lost");
-  const clvs = bets.filter((b) => b.clvFinal && b.clv !== null).map((b) => b.clv as number);
+  // A void bet returned the stake: its CLV (N/A · VOID on its card) does not count.
+  const clvs = bets
+    .filter((b) => b.status !== "void" && b.clvFinal && b.clv !== null)
+    .map((b) => b.clv as number);
   return {
     bets: bets.length,
     open: count("open"),

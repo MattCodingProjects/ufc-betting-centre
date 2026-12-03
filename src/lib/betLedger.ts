@@ -239,7 +239,11 @@ function toBetView(b: BetRow, legs: BetLegView[]): BetView {
     profit: settledPayout === null ? null : cents(settledPayout - b.stake),
     note: b.note,
     book: b.book,
-    clv: betClv(legs.map((l) => ({ status: l.status, odds: l.odds, closingOdds: l.closingOdds }))),
+    // A void bet has no CLV, whatever its legs' prices (the card shows N/A · VOID).
+    clv:
+      b.status === "void"
+        ? null
+        : betClv(legs.map((l) => ({ status: l.status, odds: l.odds, closingOdds: l.closingOdds }))),
     clvFinal: active.length > 0 && active.every((l) => l.closingFinal),
     legs,
   };

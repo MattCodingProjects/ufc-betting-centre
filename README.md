@@ -170,7 +170,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     edge. A parlay's CLV compares the product of its taken prices with the
     product of the closing prices. Before the card starts the latest price
     stands in (marked LIVE); the average CLV tile counts only bets whose
-    closing line is final.
+    closing line is final. A void bet has no CLV (N/A · VOID) and is left
+    out of the average.
   - **Kept fights**: a fight that drops off a scraped card is not deleted
     while ledger legs reference it (the scraper logs a warning); settle or
     void that bet by hand.

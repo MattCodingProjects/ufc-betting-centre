@@ -407,6 +407,23 @@ describe("closing line value", () => {
     expect(res.body.clv).toBeCloseTo(taken / closing - 1, 10);
   });
 
+  it("has no CLV once the bet is void, and leaves it out of the average CLV", async () => {
+    const f = decidedFights().find((x) => x.event_date < "2026-12-01") ?? decidedFights()[0];
+    const sel = `ml:${f.winner_id}`;
+    const res = await create({ stake: 10, legs: [{ fightId: f.id, selection: sel, odds: 9.5 }] });
+    expect(res.body.clvFinal).toBe(true);
+    expect(res.body.clv).not.toBeNull();
+    const before = (await list()).body.summary;
+    const voided = await patch(res.body.id, { status: "void" });
+    expect(voided.body.status).toBe("void");
+    expect(voided.body.clv).toBeNull();
+    // The leg keeps its own CLV figure (the card shows it as N/A (VOID)).
+    expect(voided.body.legs[0].clv).not.toBeNull();
+    const after = (await list()).body;
+    expect(after.bets.find((b) => b.id === res.body.id)!.clv).toBeNull();
+    expect(after.summary.clvBets).toBe(before.clvBets - 1);
+  });
+
   it("has no CLV when the only prices are hand-entered", async () => {
     const sel = "Wins by DQ in round 7";
     exec(

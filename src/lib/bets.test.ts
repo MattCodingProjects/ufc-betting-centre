@@ -188,6 +188,14 @@ describe("summarize and bankrollCurve", () => {
     expect(s.clvBets).toBe(2);
   });
 
+  it("leaves void bets out of the average CLV", () => {
+    // A bet voided by hand can still carry a final CLV from its legs' prices.
+    const withVoid = [...bets, bet({ id: 5, status: "void", stake: 5, payout: 5, settledAt: "2026-01-05T00:00:00Z", clv: 0.4, clvFinal: true })];
+    const s = summarize(withVoid);
+    expect(s.avgClv).toBeCloseTo(0.025, 10);
+    expect(s.clvBets).toBe(2);
+  });
+
   it("has null rates on an empty ledger", () => {
     expect(summarize([])).toMatchObject({ bets: 0, profit: 0, roi: null, winRate: null, avgClv: null });
   });
