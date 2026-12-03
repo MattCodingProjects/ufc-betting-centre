@@ -84,12 +84,15 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** "JUST NOW", "5M AGO", "2H AGO", "3D AGO" for an elapsed time in ms. */
+/**
+ * "JUST NOW", "5 MIN AGO", "2 H AGO", "3 D AGO" for an elapsed time in ms.
+ * Minutes are spelled MIN, never a bare M that could read as months.
+ */
 export function formatAge(ms: number): string {
   if (!Number.isFinite(ms) || ms < MINUTE) return "JUST NOW";
-  if (ms < HOUR) return `${Math.floor(ms / MINUTE)}M AGO`;
-  if (ms < DAY) return `${Math.floor(ms / HOUR)}H AGO`;
-  return `${Math.floor(ms / DAY)}D AGO`;
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} MIN AGO`;
+  if (ms < DAY) return `${Math.floor(ms / HOUR)} H AGO`;
+  return `${Math.floor(ms / DAY)} D AGO`;
 }
 
 /** formatAge from a timestamp (SQLite or ISO) to `now`; null when unknown. */

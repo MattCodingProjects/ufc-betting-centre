@@ -66,16 +66,16 @@ describe("ages", () => {
   it("formats elapsed time", () => {
     expect(formatAge(0)).toBe("JUST NOW");
     expect(formatAge(59_000)).toBe("JUST NOW");
-    expect(formatAge(5 * 60_000)).toBe("5M AGO");
-    expect(formatAge(2 * 3600_000 + 59 * 60_000)).toBe("2H AGO");
-    expect(formatAge(26 * 3600_000)).toBe("1D AGO");
+    expect(formatAge(5 * 60_000)).toBe("5 MIN AGO");
+    expect(formatAge(2 * 3600_000 + 59 * 60_000)).toBe("2 H AGO");
+    expect(formatAge(26 * 3600_000)).toBe("1 D AGO");
     expect(formatAge(-5000)).toBe("JUST NOW");
   });
 
   it("ageLabel uses UTC parsing in any zone", () => {
     for (const tz of ["UTC", "America/Los_Angeles", "Asia/Tokyo"]) {
       process.env.TZ = tz;
-      expect(ageLabel("2026-12-02 16:41:39", now)).toBe("2H AGO");
+      expect(ageLabel("2026-12-02 16:41:39", now)).toBe("2 H AGO");
     }
     expect(ageLabel(null, now)).toBeNull();
   });

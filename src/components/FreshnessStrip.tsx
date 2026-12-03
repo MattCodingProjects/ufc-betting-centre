@@ -33,7 +33,7 @@ export function useFreshness(): FreshnessData {
   );
 }
 
-/** Age of a scraper's latest run relative to the payload time, e.g. "2H AGO". */
+/** Age of a scraper's latest run relative to the payload time, e.g. "2 H AGO". */
 export function runAge(s: ScraperStatus, generatedAt: string): string | null {
   const now = parseSqliteUtc(generatedAt) ?? new Date();
   return ageLabel(s.latest?.finished_at, now);
