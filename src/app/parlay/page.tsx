@@ -34,6 +34,7 @@ import {
   type ParlayFight,
   type SlipLeg,
 } from "@/lib/parlay";
+import { SLIP_CHANGE_EVENT } from "@/lib/slipStore";
 import { slipAnnouncement, slipStatusPhrase, slipSummary } from "@/lib/slipAnnouncement";
 
 const RESULTS_POLL_MS = 20_000;
@@ -153,6 +154,28 @@ export default function ParlayPage() {
       // storage unavailable
     }
     setLoaded(true);
+  }, []);
+
+  // Pick up legs added elsewhere: ADD TO PARLAY on another page in this tab
+  // (SLIP_CHANGE_EVENT) or any change made in another tab (storage event).
+  // Without this an open slip would overwrite those legs on its next save.
+  useEffect(() => {
+    const reload = () => {
+      try {
+        setLegs(parseStoredSlip(localStorage.getItem(SLIP_STORAGE_KEY)));
+      } catch {
+        // storage unavailable
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === SLIP_STORAGE_KEY) reload();
+    };
+    window.addEventListener(SLIP_CHANGE_EVENT, reload);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(SLIP_CHANGE_EVENT, reload);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const fetchOpenBets = useCallback(async () => {
