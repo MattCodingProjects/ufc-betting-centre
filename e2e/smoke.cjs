@@ -198,6 +198,13 @@ async function checkSingleStatusPoll(browser) {
 }
 
 const SLIP_KEY = "ufc-bc-parlay";
+// slipStore.SLIP_CHANGE_EVENT
+const SLIP_CHANGE_EVENT = "ufc-bc-parlay-change";
+/** Two moneyline legs on different fights (1 and 3), each at 2.00. */
+const TWO_LEG_SLIP = [
+  { legId: "1-ml-29", fightId: 1, matchup: "x", eventName: "e", marketId: "ml-29", category: "MONEYLINE", label: "Isidor Halvorsen to win", confidence: 0.5, selection: "ml:29", odds: 2.0 },
+  { legId: "3-ml-48", fightId: 3, matchup: "y", eventName: "e", marketId: "ml-48", category: "MONEYLINE", label: "Valen Calloway-Reyes to win", confidence: 0.526, selection: "ml:48", odds: 2.0 },
+];
 
 /**
  * Parlay page: the slip's edge uses the app's one precision and colour
@@ -209,10 +216,7 @@ async function checkParlayEdgeDisplay(browser) {
   const context = await browser.newContext({ timezoneId: TIMEZONE, locale: "en-US" });
   const tab = await context.newPage();
   const problems = [];
-  const slip = [
-    { legId: "1-ml-29", fightId: 1, matchup: "x", eventName: "e", marketId: "ml-29", category: "MONEYLINE", label: "Isidor Halvorsen to win", confidence: 0.5, selection: "ml:29", odds: 2.0 },
-    { legId: "3-ml-48", fightId: 3, matchup: "y", eventName: "e", marketId: "ml-48", category: "MONEYLINE", label: "Valen Calloway-Reyes to win", confidence: 0.526, selection: "ml:48", odds: 2.0 },
-  ];
+  const slip = TWO_LEG_SLIP;
   try {
     await tab.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
     await tab.evaluate(([key, value]) => localStorage.setItem(key, value), [SLIP_KEY, JSON.stringify(slip)]);
@@ -234,10 +238,65 @@ async function checkParlayEdgeDisplay(browser) {
   return problems;
 }
 
+/**
+ * Parlay page: an open slip reloads when legs are added elsewhere, so its
+ * next save cannot overwrite them. Another tab (a second page of the same
+ * context) clicks ADD TO PARLAY on fight 1: the open /parlay page gets the
+ * `storage` event and shows the leg. Then a two-leg slip written in the
+ * parlay page's own window (as slipStore.writeSlip does, which fires no
+ * `storage` event there) with SLIP_CHANGE_EVENT: the page shows both legs.
+ * The slip is removed afterwards.
+ */
+async function checkParlaySlipReload(browser) {
+  const context = await browser.newContext({ timezoneId: TIMEZONE, locale: "en-US" });
+  const parlay = await context.newPage();
+  const problems = [];
+  const legCount = () => parlay.locator("[data-remove-leg]").count();
+  try {
+    await parlay.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    await parlay.evaluate((key) => localStorage.removeItem(key), SLIP_KEY);
+    await parlay.goto(BASE_URL + "/parlay", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    if ((await legCount()) !== 0) problems.push("slip not empty at the start");
+
+    // Another tab adds a leg.
+    const fightTab = await context.newPage();
+    await fightTab.goto(BASE_URL + "/events/1/fights/1", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    await fightTab.getByRole("button", { name: /ADD TO PARLAY/ }).first().click();
+    await fightTab.waitForFunction((key) => (JSON.parse(localStorage.getItem(key) || "[]") || []).length === 1, SLIP_KEY, {
+      timeout: 10_000,
+    });
+    await parlay.locator("[data-remove-leg]").first().waitFor({ timeout: 5000 }).catch(() => {});
+    const afterOtherTab = await legCount();
+    if (afterOtherTab !== 1) problems.push(`open /parlay shows ${afterOtherTab} legs after ADD TO PARLAY in another tab (expected 1)`);
+    await fightTab.close();
+
+    // A write in the parlay page's own window: only SLIP_CHANGE_EVENT tells it.
+    await parlay.evaluate(
+      ([key, value, eventName]) => {
+        localStorage.setItem(key, value);
+        window.dispatchEvent(new CustomEvent(eventName, { detail: { legs: 2 } }));
+      },
+      [SLIP_KEY, JSON.stringify(TWO_LEG_SLIP), SLIP_CHANGE_EVENT]
+    );
+    await parlay
+      .waitForFunction(() => document.querySelectorAll("[data-remove-leg]").length === 2, null, { timeout: 5000 })
+      .catch(() => {});
+    const afterEvent = await legCount();
+    if (afterEvent !== 2) problems.push(`/parlay shows ${afterEvent} legs after a same-window write and SLIP_CHANGE_EVENT (expected 2)`);
+  } catch (err) {
+    problems.push(`exception: ${String(err && err.message ? err.message : err).split("\n")[0]}`);
+  } finally {
+    await parlay.evaluate((key) => localStorage.removeItem(key), SLIP_KEY).catch(() => {});
+    await context.close();
+  }
+  return problems;
+}
+
 const BEHAVIOUR_CHECKS = [
   { name: "home refresh reset timer", run: checkRefreshResetTimer },
   { name: "home single /api/status poll", run: checkSingleStatusPoll },
   { name: "parlay edge precision and colour", run: checkParlayEdgeDisplay },
+  { name: "parlay slip reloads on SLIP_CHANGE_EVENT and other-tab writes", run: checkParlaySlipReload },
 ];
 
 async function main() {
