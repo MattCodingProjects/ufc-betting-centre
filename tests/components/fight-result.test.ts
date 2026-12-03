@@ -4,12 +4,18 @@ import { describe, expect, it } from "vitest";
 import AIPrediction, { winProbabilityLabel } from "@/components/AIPrediction";
 import CriticPicks, { criticOutcome } from "@/components/CriticPicks";
 import FighterHead2Head from "@/components/FighterHead2Head";
-import { FightResultBanner, fightOutcome, pickOutcome, resultLabel } from "@/components/FightResult";
+import {
+  FightResultBanner,
+  fightOutcome,
+  pickOutcome,
+  resultLabel,
+  type FightResultFields,
+} from "@/components/FightResult";
 
 const clean = (html: string) => html.replace(/<!-- -->/g, "");
 
 const base = { fighter_a_id: 37, fighter_b_id: 33 };
-const sub = {
+const sub: FightResultFields = {
   ...base,
   winner_id: 33,
   result_method: "Submission",
@@ -17,9 +23,9 @@ const sub = {
   result_time: "1:12",
   result_detail: "D'Arce choke",
 };
-const draw = { ...base, winner_id: null, result_method: "Draw", result_round: 3, result_time: "5:00", result_detail: null };
-const nc = { ...base, winner_id: null, result_method: "No Contest", result_round: 1, result_time: "0:45", result_detail: "Accidental eye poke" };
-const none = { ...base, winner_id: null, result_method: null, result_round: null, result_time: null, result_detail: null };
+const draw: FightResultFields = { ...base, winner_id: null, result_method: "Draw", result_round: 3, result_time: "5:00", result_detail: null };
+const nc: FightResultFields = { ...base, winner_id: null, result_method: "No Contest", result_round: 1, result_time: "0:45", result_detail: "Accidental eye poke" };
+const none: FightResultFields = { ...base, winner_id: null, result_method: null, result_round: null, result_time: null, result_detail: null };
 
 describe("fight result helpers", () => {
   it("labels the result like the event page", () => {
@@ -52,7 +58,7 @@ describe("fight result helpers", () => {
 });
 
 describe("FightResultBanner", () => {
-  const render = (f: typeof sub | typeof draw, eventPast = true, ai: "hit" | "miss" | "no-winner" | null = null) =>
+  const render = (f: FightResultFields, eventPast = true, ai: "hit" | "miss" | "no-winner" | null = null) =>
     clean(
       renderToStaticMarkup(
         createElement(FightResultBanner, {
