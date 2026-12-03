@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,10 @@ REPO = Path(__file__).resolve().parents[2]
 SCHEMA = REPO / "database" / "schema.sql"
 MIGRATIONS = REPO / "database" / "migrations"
 ALL_IDS = [p.stem for p in sorted(MIGRATIONS.glob("*.sql"))]
+# Fixed row timestamps for baseline data. The schema's created_at/updated_at
+# default to datetime('now') (whole seconds), so two baselines built either
+# side of a second boundary would differ and fail a parity comparison.
+BASELINE_TS = "2030-01-01 00:00:00"
 
 
 def connect(path):
@@ -40,16 +45,19 @@ def make_baseline(path, *, with_data=True, source_url=False):
     if source_url:  # what the old common.ensure_columns added
         conn.execute("ALTER TABLE events ADD COLUMN source_url TEXT")
     if with_data:
-        conn.execute("INSERT INTO events (name, date) VALUES ('UFC 1', '2030-01-01')")
-        conn.execute("INSERT INTO fighters (name) VALUES ('A'), ('B')")
+        ts = (BASELINE_TS, BASELINE_TS)
         conn.execute(
-            "INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, bout_order, winner_id) "
-            "VALUES (1, 1, 2, 1, 2)"
-        )
+            "INSERT INTO events (name, date, created_at, updated_at) "
+            "VALUES ('UFC 1', '2030-01-01', ?, ?)", ts)
+        conn.execute(
+            "INSERT INTO fighters (name, created_at, updated_at) VALUES ('A', ?, ?), ('B', ?, ?)",
+            ts + ts)
+        conn.execute(
+            "INSERT INTO fights (event_id, fighter_a_id, fighter_b_id, bout_order, winner_id, "
+            "created_at, updated_at) VALUES (1, 1, 2, 1, 2, ?, ?)", ts)
         conn.execute(
             "INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id, "
-            "confidence) VALUES (1, 'ai', 'claude', 2, 0.7)"
-        )
+            "confidence, created_at) VALUES (1, 'ai', 'claude', 2, 0.7, ?)", (BASELINE_TS,))
     conn.close()
 
 
@@ -483,6 +491,18 @@ def test_parity_statement_splitting(tmp_path):
     files = sorted(MIGRATIONS.glob("*.sql")) + [tricky]
     expected = [migrate.split_statements(f.read_text(encoding="utf-8")) for f in files]
     assert run_node("split", *files) == expected
+
+
+def test_baselines_do_not_depend_on_the_clock(tmp_path):
+    """The parity test builds one baseline per runner; they must be identical
+    even when built in different seconds (the cause of a flaky parity run)."""
+    a, b = tmp_path / "a.db", tmp_path / "b.db"
+    make_baseline(a, source_url=True)
+    second = int(time.time())
+    while int(time.time()) == second:  # cross a second boundary (under 1 s)
+        time.sleep(0.01)
+    make_baseline(b, source_url=True)
+    assert snapshot(a) == snapshot(b)
 
 
 @needs_node
