@@ -109,3 +109,4 @@ and updates it before ending.
   - Orchestrator: parlay page reloads the slip on SLIP_CHANGE_EVENT and cross-tab storage events.
 - Iteration 5 exit: pytest 398 (+1 skipped), vitest 720, tsc clean, lint 0 errors, build OK, smoke 47/47. Reseeded, dev server restarted.
 - Final review of iteration 5 launched. Final checkpoint drafted: docs/CHECKPOINT-2026-12-03.md.
+- Final review of iteration 5: invariant, de-vig blocking, CLV, ADD TO PARLAY, slip sync, value counts and a11y all held up. Findings: LOG PARLAY dialog offers Kelly on correlated slips; moneyline recommended cards priced off Claude bet confidence instead of the AI side probability; dialog/parlay edge precision and colours off the shared rule; void bets in AVG CLV; no test for slip sync; one flaky migration parity test. Final fixer launched.
