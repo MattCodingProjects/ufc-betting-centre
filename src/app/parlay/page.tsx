@@ -12,6 +12,8 @@ import { useBankroll } from "@/lib/useBankroll";
 import type { BetView } from "@/lib/bets";
 import {
   assess,
+  edgeTone,
+  formatEdgePoints,
   formatMoney,
   formatOdds,
   formatPct,
@@ -632,10 +634,12 @@ export default function ParlayPage() {
             }
             muted={unreliable && assessment !== null && assessment.edge !== null}
           >
-            <span data-testid="edge" data-unreliable={unreliable && assessment?.edge != null ? "true" : undefined}>
-              {assessment && assessment.edge !== null
-                ? `${assessment.edge > 0 ? "+" : ""}${(assessment.edge * 100).toFixed(1)} PTS`
-                : "-"}
+            <span
+              data-testid="edge"
+              data-unreliable={unreliable && assessment?.edge != null ? "true" : undefined}
+              className={assessment && assessment.edge !== null && !unreliable ? edgeTone(assessment.edge) : undefined}
+            >
+              {assessment && assessment.edge !== null ? `${formatEdgePoints(assessment.edge)} PTS` : "-"}
             </span>
           </Metric>
           <Metric

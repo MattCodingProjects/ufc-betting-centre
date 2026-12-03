@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   ValueGrid,
+  edgeLabel,
   UNRELIABLE_CORRELATED,
   storedModelProbability,
   duplicateText,
@@ -16,7 +17,7 @@ import {
   selectionKey,
   stakeWarnings,
 } from "@/components/LogBetDialog";
-import { parseOddsInput } from "@/lib/odds";
+import { devig2, parseOddsInput } from "@/lib/odds";
 import { combine, correlatedFights, slipLogModel } from "@/lib/parlay";
 
 const settings = { bankroll: 1000, kellyFraction: 0.25, maxStakePct: 0.05 };
@@ -203,5 +204,53 @@ describe("LOG PARLAY on a correlated slip (same-fight legs)", () => {
     expect(html).toContain("CORRELATED LEGS");
     expect(html).not.toContain("text-ufc-teal");
     expect(html).not.toContain("KELLY AT THIS PRICE");
+  });
+});
+
+describe("edge in the dialog: the app's precision and colour, de-vigged like the value panel", () => {
+  const grid = (v: ReturnType<typeof priceValue>) =>
+    renderToStaticMarkup(createElement(ValueGrid, { value: v, stake: 10, single: true })).replace(/<!-- -->/g, "");
+  const edgeCell = (html: string) => html.match(/<span class="font-bold ([^"]*)" data-testid="log-bet-edge">([^<]+)</);
+
+  it("shows the edge in whole points and colours it only from +2 / -2", () => {
+    // 0.505 at 2.00 with no fair price: +0.5 points against implied, gray (not teal).
+    const small = grid(priceValue(0.505, 2.0, settings, null));
+    expect(edgeCell(small)?.slice(1)).toEqual(["text-ufc-gray-1", "+0.5 PTS"]);
+    // 0.513 at 2.00: +1.3 points shown as +1, still gray.
+    expect(edgeCell(grid(priceValue(0.513, 2.0, settings, null)))?.slice(1)).toEqual(["text-ufc-gray-1", "+1 PTS"]);
+    // 0.52 at 2.00: +2, teal.
+    expect(edgeCell(grid(priceValue(0.52, 2.0, settings, null)))?.slice(1)).toEqual(["text-ufc-teal", "+2 PTS"]);
+    // 0.485 at 2.00: -1.5 shown as -2, red.
+    expect(edgeCell(grid(priceValue(0.485, 2.0, settings, null)))?.slice(1)).toEqual(["text-ufc-red", "-2 PTS"]);
+    expect(small).toContain("EDGE VS IMPLIED");
+    expect(small).toContain("MODEL - IMPLIED");
+  });
+
+  it("uses the fair probability for a single moneyline, as the value panel does (fight 3: 0.69 at 1.77 vs 2.09)", () => {
+    const fair = devig2(1.77, 2.09);
+    const v = priceValue(0.69, 1.77, settings, fair);
+    expect(v.devigged).toBe(true);
+    expect(v.edge).toBeCloseTo(0.69 - fair, 12);
+    const html = grid(v);
+    // The value panel shows +15 PTS for this side; against implied it would be +13.
+    expect(edgeCell(html)?.slice(1)).toEqual(["text-ufc-teal", "+15 PTS"]);
+    expect(html).toContain(">EDGE</dt>");
+    expect(html).toContain("MODEL - FAIR · VIG REMOVED");
+    expect(edgeLabel(v).label).toBe("EDGE");
+  });
+
+  it("falls back to EDGE VS IMPLIED when the fair edge and EV at the typed price disagree", () => {
+    const fair = devig2(1.77, 2.09); // 0.541
+    // Model above fair, but 0.545 x 1.80 = 0.981: EV negative at the price, so against implied.
+    const v = priceValue(0.545, 1.8, settings, fair);
+    expect(v.ev!).toBeLessThan(0);
+    expect(v.devigged).toBe(false);
+    expect(v.edge!).toBeLessThanOrEqual(0);
+    expect(edgeLabel(v).label).toBe("EDGE VS IMPLIED");
+    // A typed price better than fair: EV positive, model under fair, so implied.
+    const w = priceValue(0.53, 1.95, settings, fair);
+    expect(w.ev!).toBeGreaterThan(0);
+    expect(w.devigged).toBe(false);
+    expect(w.edge!).toBeGreaterThan(0);
   });
 });

@@ -197,9 +197,47 @@ async function checkSingleStatusPoll(browser) {
   return problems;
 }
 
+const SLIP_KEY = "ufc-bc-parlay";
+
+/**
+ * Parlay page: the slip's edge uses the app's one precision and colour
+ * (whole points, teal only from +2). Two legs on different fights at 2.00
+ * with 50% and 52.6% give a combined 26.3% at 5.00 implied 25%: +1.3 points,
+ * shown as "+1 PTS" in gray. The slip is removed afterwards.
+ */
+async function checkParlayEdgeDisplay(browser) {
+  const context = await browser.newContext({ timezoneId: TIMEZONE, locale: "en-US" });
+  const tab = await context.newPage();
+  const problems = [];
+  const slip = [
+    { legId: "1-ml-29", fightId: 1, matchup: "x", eventName: "e", marketId: "ml-29", category: "MONEYLINE", label: "Isidor Halvorsen to win", confidence: 0.5, selection: "ml:29", odds: 2.0 },
+    { legId: "3-ml-48", fightId: 3, matchup: "y", eventName: "e", marketId: "ml-48", category: "MONEYLINE", label: "Valen Calloway-Reyes to win", confidence: 0.526, selection: "ml:48", odds: 2.0 },
+  ];
+  try {
+    await tab.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    await tab.evaluate(([key, value]) => localStorage.setItem(key, value), [SLIP_KEY, JSON.stringify(slip)]);
+    await tab.goto(BASE_URL + "/parlay", { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+    const edge = tab.locator("[data-testid=edge]");
+    await tab.waitForFunction(() => document.querySelector("[data-testid=edge]")?.textContent?.includes("PTS"), null, {
+      timeout: 10_000,
+    });
+    const text = ((await edge.textContent()) || "").trim();
+    const cls = (await edge.getAttribute("class")) || "";
+    if (text !== "+1 PTS") problems.push(`edge reads "${text}" (expected "+1 PTS")`);
+    if (!cls.includes("text-ufc-gray-1")) problems.push(`edge of +1 point has class "${cls}" (expected gray)`);
+  } catch (err) {
+    problems.push(`exception: ${String(err && err.message ? err.message : err).split("\n")[0]}`);
+  } finally {
+    await tab.evaluate((key) => localStorage.removeItem(key), SLIP_KEY).catch(() => {});
+    await context.close();
+  }
+  return problems;
+}
+
 const BEHAVIOUR_CHECKS = [
   { name: "home refresh reset timer", run: checkRefreshResetTimer },
   { name: "home single /api/status poll", run: checkSingleStatusPoll },
+  { name: "parlay edge precision and colour", run: checkParlayEdgeDisplay },
 ];
 
 async function main() {

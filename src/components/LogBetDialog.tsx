@@ -19,6 +19,7 @@ import {
   MIN_DECIMAL,
   assess,
   devig2,
+  edgeTone,
   formatMoney,
   formatEdgePoints,
   formatOdds,
@@ -155,8 +156,13 @@ export interface PriceValue {
   /** Probability implied by the price taken, vig included. */
   implied: number | null;
   fair: number | null;
-  /** Model minus implied at the price taken (same sign as EV). */
+  /**
+   * Model minus the fair probability when `devigged` (the value panel's
+   * edge), else model minus implied at the price taken. Same sign as EV.
+   */
   edge: number | null;
+  /** True when the edge is against the fair (de-vigged) probability. */
+  devigged: boolean;
   /** Expected profit per unit staked at the price taken. */
   ev: number | null;
   /** Kelly stake at the price taken under the bankroll settings. */
@@ -173,6 +179,10 @@ export function storedModelProbability(model: number | null | undefined, correla
 /**
  * Model, implied, edge and EV at the price being typed, via assess() with
  * no de-vig: a price you took is never de-vigged against another source.
+ * When the market's fair probability is known (a single moneyline the value
+ * panel de-vigs), the edge is model minus fair, as on the value panel, as
+ * long as it has the sign of EV at the price typed; otherwise it is model
+ * minus implied (EDGE VS IMPLIED).
  * A correlated slip gets no model figures and no stake (CORRELATED LEGS).
  */
 export function priceValue(
@@ -185,18 +195,21 @@ export function priceValue(
   const m = storedModelProbability(model, correlated);
   const implied = decimal !== null && validDecimal(decimal) ? impliedProb(decimal) : null;
   if (correlated) {
-    return { model: null, correlated, implied, fair, edge: null, ev: null, kellyStake: null, noBet: "CORRELATED LEGS" };
+    return { model: null, correlated, implied, fair, edge: null, devigged: false, ev: null, kellyStake: null, noBet: "CORRELATED LEGS" };
   }
   if (decimal === null || !validDecimal(decimal)) {
-    return { model: m, correlated, implied: null, fair, edge: null, ev: null, kellyStake: null, noBet: "NO PRICE" };
+    return { model: m, correlated, implied: null, fair, edge: null, devigged: false, ev: null, kellyStake: null, noBet: "NO PRICE" };
   }
   const a = assess(m, decimal, settings);
+  const fairEdge = m !== null && fair !== null && a?.ev != null ? m - fair : null;
+  const devigged = fairEdge !== null && a?.ev != null && a.ev > 0 === fairEdge > 0;
   return {
     model: m,
     correlated,
     implied: impliedProb(decimal),
     fair,
-    edge: a?.edge ?? null,
+    edge: devigged ? fairEdge : (a?.edge ?? null),
+    devigged,
     ev: a?.ev ?? null,
     kellyStake: a && !a.noBet ? a.stake : null,
     noBet: a ? a.noBet : "NO PRICE",
@@ -379,7 +392,9 @@ export default function LogBetDialog({
   const payout = stake !== null && combined !== null ? stake * combined : null;
   const stakeError = touched && stake === null ? "ENTER A STAKE ABOVE $0 (UP TO 2 DECIMALS)" : null;
   const kind = legs.length > 1 ? "PARLAY" : "SINGLE";
-  const fair = legs.length === 1 ? fairFor(fairProbability, legs[0].odds, opposingOdds) : null;
+  // The value panel de-vigs moneylines only: other markets keep EDGE VS IMPLIED.
+  const fair =
+    legs.length === 1 && legs[0].market === "moneyline" ? fairFor(fairProbability, legs[0].odds, opposingOdds) : null;
   const value = priceValue(modelProbability, combined, settings, fair, correlated);
   const warnings = stakeWarnings(stake, settings);
 
@@ -692,6 +707,13 @@ function signedPts(edge: number): string {
   return `${formatEdgePoints(edge)} PTS`;
 }
 
+/** Edge cell label and note: EDGE against the fair price (as the value panel), else EDGE VS IMPLIED. */
+export function edgeLabel(value: Pick<PriceValue, "devigged">): { label: string; sub: string } {
+  return value.devigged
+    ? { label: "EDGE", sub: "MODEL - FAIR · VIG REMOVED" }
+    : { label: "EDGE VS IMPLIED", sub: "MODEL - IMPLIED" };
+}
+
 /** A figure that cannot be trusted on a correlated slip, greyed out. */
 function Unreliable() {
   return <span className="text-ufc-gray-1" data-unreliable="true">{UNRELIABLE_CORRELATED}</span>;
@@ -718,13 +740,11 @@ export function ValueGrid({ value, stake, single }: { value: PriceValue; stake: 
             {value.fair !== null ? formatPct(value.fair) : "N/A"}
           </Cell>
         )}
-        <Cell label="EDGE" sub={value.correlated ? undefined : "MODEL - IMPLIED"}>
+        <Cell label={edgeLabel(value).label} sub={value.correlated ? undefined : edgeLabel(value).sub}>
           {value.correlated ? (
             <Unreliable />
           ) : (
-            <span
-              className={`font-bold ${value.edge === null ? "" : value.edge > 0 ? "text-ufc-teal" : value.edge < 0 ? "text-ufc-red" : ""}`}
-            >
+            <span className={`font-bold ${edgeTone(value.edge)}`} data-testid="log-bet-edge">
               {value.edge !== null ? signedPts(value.edge) : "N/A"}
             </span>
           )}

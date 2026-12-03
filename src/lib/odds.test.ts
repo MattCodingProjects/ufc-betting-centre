@@ -11,6 +11,7 @@ import {
   edge,
   edgePoints,
   edgeTier,
+  edgeTone,
   ev,
   formatEdgePoints,
   formatOdds,
@@ -279,6 +280,15 @@ describe("edge display", () => {
     expect(isValueSpot(0.0199, 0.01)).toBe(true);
     expect(isValueSpot(0.0199, 0)).toBe(false);
     expect(isValueSpot(0.0149, 0.05)).toBe(false);
+  });
+
+  it("gives every edge its colour from the shown number: teal from +2, red from -2, gray between", () => {
+    expect(edgeTone(0.015)).toBe("text-ufc-teal");
+    expect(edgeTone(0.0149)).toBe("text-ufc-gray-1");
+    expect(edgeTone(0.004)).toBe("text-ufc-gray-1");
+    expect(edgeTone(-0.0149)).toBe("text-ufc-gray-1");
+    expect(edgeTone(-0.015)).toBe("text-ufc-red");
+    expect(edgeTone(null)).toBe("text-ufc-gray-2");
   });
 
   it("reads SQLite and ISO capture times as UTC", () => {

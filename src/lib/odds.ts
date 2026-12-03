@@ -346,6 +346,19 @@ export function edgeTier(edge: number | null): "positive" | "negative" | "neutra
   return "neutral";
 }
 
+/**
+ * Text colour for an edge, by the number shown (edgePoints): teal from +2,
+ * red from -2, gray between, dim gray when there is none. Every edge in the
+ * app takes its colour from here.
+ */
+export function edgeTone(e: number | null): string {
+  const tier = edgeTier(e);
+  if (tier === "none") return "text-ufc-gray-2";
+  if (tier === "positive") return "text-ufc-teal";
+  if (tier === "negative") return "text-ufc-red";
+  return "text-ufc-gray-1";
+}
+
 /** A value spot: EV positive and an edge shown as +2 points or more. */
 export function isValueSpot(edge: number | null, evValue: number | null): boolean {
   return edge !== null && evValue !== null && evValue > 0 && edgeTier(edge) === "positive";

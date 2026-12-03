@@ -139,7 +139,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   price) open a dialog to confirm the stake and each price before the bet is
   saved. The dialog names each leg's fight, logs a prefilled price exactly
   (a typed American price is converted once), shows the model %, implied %,
-  edge, EV and NO BET verdict at the typed price, and warns (without
+  edge, EV and NO BET verdict at the typed price (a single moneyline's edge
+  is against the fair price, as on the value panel, while it has the sign of
+  EV at that price; otherwise it reads EDGE VS IMPLIED), and warns (without
   blocking) when the stake is above your Kelly cap or bankroll or the same
   bet is already open. The ledger shows tiles for bets, total staked, profit, ROI (profit
   over the stake of won and lost bets; voids returned the stake), win rate

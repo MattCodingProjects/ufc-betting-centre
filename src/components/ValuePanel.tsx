@@ -14,7 +14,7 @@ import {
   assess,
   devig2,
   devigBlocker,
-  edgeTier,
+  edgeTone,
   formatAge,
   formatEdgePoints,
   formatMoney,
@@ -74,17 +74,8 @@ export function sourceLabel(p: OddsPoint): string {
   return p.book ? `${src} · ${p.book.toUpperCase()}` : src;
 }
 
-/**
- * Text colour for an edge, by the number shown (edgePoints in odds.ts):
- * teal from +2, red from -2, gray between.
- */
-export function edgeTone(e: number | null): string {
-  const tier = edgeTier(e);
-  if (tier === "none") return "text-ufc-gray-2";
-  if (tier === "positive") return "text-ufc-teal";
-  if (tier === "negative") return "text-ufc-red";
-  return "text-ufc-gray-1";
-}
+/** Edge colour (odds.ts), re-exported for the components that import it from here. */
+export { edgeTone };
 
 /** "+14 PTS", "-2 PTS", "+0.4 PTS": whole points, the app's one edge precision. */
 export function formatEdge(e: number): string {
