@@ -20,6 +20,7 @@ import {
   assess,
   devig2,
   formatMoney,
+  formatEdgePoints,
   formatOdds,
   formatPct,
   formatSignedMoney,
@@ -660,9 +661,9 @@ function Cell({ label, children, sub }: { label: string; children: ReactNode; su
   );
 }
 
+/** The app's one edge precision (odds.ts formatEdgePoints): "+14 PTS", "+0.4 PTS". */
 function signedPts(edge: number): string {
-  const pts = Math.round(edge * 1000) / 10;
-  return `${pts > 0 ? "+" : ""}${pts.toFixed(1)} PTS`;
+  return `${formatEdgePoints(edge)} PTS`;
 }
 
 /**
