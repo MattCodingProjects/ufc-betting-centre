@@ -291,6 +291,10 @@ export default function FightDetailPage() {
         <RecommendedBet
           bets={recommendedBets}
           fightId={fight.id}
+          sides={[
+            { id: fighterA.id, modelProb: aiProbA?.confidence ?? null },
+            { id: fighterB.id, modelProb: aiProbB?.confidence ?? null },
+          ]}
           odds={oddsStatus === "ready" ? odds : null}
           onOddsChanged={loadOdds}
           now={oddsFetchedAt}

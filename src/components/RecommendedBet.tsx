@@ -12,6 +12,7 @@ import {
   devigBlocker,
   formatAge,
   formatOdds,
+  formatPct,
   formatSignedMoney,
   normalizeSelection,
   type Assessment,
@@ -28,9 +29,21 @@ interface Bet {
   confidence: number;
 }
 
+/** The AI's win probability for one fighter: the value panel's MODEL. */
+export interface SideProbability {
+  id: number;
+  modelProb: number | null;
+}
+
 interface Props {
   bets: Bet[];
   fightId: number;
+  /**
+   * The AI's win probability per fighter, the same values the value panel
+   * gets. An "X to win" card prices X with it; without one for X it falls
+   * back to Claude's bet confidence.
+   */
+  sides?: readonly SideProbability[];
   /** Odds for the fight, or null while loading or after an error (prices hidden). */
   odds: OddsResponse | null;
   onOddsChanged: () => void;
@@ -56,12 +69,15 @@ const BET_MARKETS: Record<string, OddsMarket> = {
  * How a recommended bet is priced on its card.
  *
  * A plain moneyline pick ("X to win") is X's moneyline: it is priced from
- * X's `ml:` line and weighed against the other side exactly as the value
- * panel does (de-vigged when assess() allows it), so the card and the value
- * panel show the same fair probability and edge definition. Only when X's
- * moneyline has no price does the card fall back to the bet's own line (vig
- * not removed). Every other pick is weighed against its own price's implied
- * probability (EDGE VS IMPLIED).
+ * X's `ml:` line with the AI's win probability for X and weighed against
+ * the other side exactly as the value panel does (de-vigged when assess()
+ * allows it), so the card and the value panel show the same model, fair
+ * probability, edge and stake. Only when the AI has no probability for X
+ * does the card use Claude's bet confidence (labelled CLAUDE BET
+ * CONFIDENCE), and only when X's moneyline has no price does it fall back to
+ * the bet's own line (vig not removed). Every other pick is weighed with
+ * Claude's bet confidence against its own price's implied probability (EDGE
+ * VS IMPLIED).
  */
 export interface BetPricing {
   /** The line the card shows and logs, or null when it has no price. */
@@ -77,12 +93,21 @@ export interface BetPricing {
   /** De-vigged fair probability and the other side's price, only when the market may be de-vigged. */
   fair: number | null;
   opposingOdds: number | null;
+  /** Probability the card is priced with (and LOG BET stores). */
+  model: number;
+  /** "ai": the AI's win probability for X (the value panel's MODEL); "bet": Claude's bet confidence. */
+  modelSource: "ai" | "bet";
+}
+
+function validProb(p: number | null | undefined): p is number {
+  return typeof p === "number" && Number.isFinite(p) && p > 0 && p < 1;
 }
 
 export function priceBet(
   bet: Pick<Bet, "bet_type" | "pick" | "confidence">,
   odds: OddsResponse,
-  sizing: Parameters<typeof assess>[2]
+  sizing: Parameters<typeof assess>[2],
+  sideProbs: readonly SideProbability[] = []
 ): BetPricing {
   const ownSelection = normalizeSelection(bet.pick);
   const own = odds.bets[ownSelection] ?? null;
@@ -101,6 +126,9 @@ export function priceBet(
         )
       : null;
   if (pick?.kind === "moneyline") {
+    const ai = sideProbs.find((sp) => sp.id === pick.fighterId)?.modelProb ?? null;
+    const model = validProb(ai) ? ai : bet.confidence;
+    const modelSource = validProb(ai) ? "ai" : "bet";
     const ml = odds.moneyline[String(pick.fighterId)] ?? null;
     const other = sides.find((l) => l.fighterId !== pick.fighterId) ?? null;
     if (ml?.current || !own?.current) {
@@ -114,8 +142,10 @@ export function priceBet(
         selection: `ml:${pick.fighterId}`,
         market: "moneyline",
         fighterId: pick.fighterId,
-        a: assess(bet.confidence, ml?.current ?? null, sizing, other?.current ?? null),
+        a: assess(model, ml?.current ?? null, sizing, other?.current ?? null),
         moneyline: true,
+        model,
+        modelSource,
       };
     }
     return {
@@ -125,8 +155,10 @@ export function priceBet(
       selection: ownSelection,
       market: "moneyline",
       fighterId: pick.fighterId,
-      a: assess(bet.confidence, own.current, sizing, null),
+      a: assess(model, own.current, sizing, null),
       moneyline: true,
+      model,
+      modelSource,
     };
   }
   return {
@@ -138,10 +170,12 @@ export function priceBet(
     fighterId: null,
     a: assess(bet.confidence, own?.current ?? null, sizing),
     moneyline: false,
+    model: bet.confidence,
+    modelSource: "bet",
   };
 }
 
-export default function RecommendedBet({ bets, fightId, odds, onOddsChanged, now, settled }: Props) {
+export default function RecommendedBet({ bets, fightId, sides = [], odds, onOddsChanged, now, settled }: Props) {
   if (bets.length === 0) {
     return (
       <p className="font-mono text-label-md text-ufc-gray-2">
@@ -158,6 +192,7 @@ export default function RecommendedBet({ bets, fightId, odds, onOddsChanged, now
           bet={bet}
           primary={i === 0}
           fightId={fightId}
+          sides={sides}
           odds={odds}
           onOddsChanged={onOddsChanged}
           now={now}
@@ -172,6 +207,7 @@ function BetCard({
   bet,
   primary,
   fightId,
+  sides,
   odds,
   onOddsChanged,
   now,
@@ -180,6 +216,7 @@ function BetCard({
   bet: Bet;
   primary: boolean;
   fightId: number;
+  sides: readonly SideProbability[];
   odds: OddsResponse | null;
   onOddsChanged: () => void;
   now: number;
@@ -190,7 +227,7 @@ function BetCard({
   const [logging, setLogging] = useState(false);
   const priceTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  const pricing = odds ? priceBet(bet, odds, settings) : null;
+  const pricing = odds ? priceBet(bet, odds, settings, sides) : null;
   const current = pricing?.line?.current ?? null;
   const a = pricing?.a ?? null;
 
@@ -254,7 +291,11 @@ function BetCard({
                     </dd>
                   </div>
                 </dl>
-                <p className="font-mono text-label-sm text-ufc-gray-2 mt-2 break-words">
+                <p className="font-mono text-label-sm text-ufc-gray-2 mt-2 break-words" data-testid={`rec-model-${bet.id}`}>
+                  MODEL {formatPct(pricing!.model)} ·{" "}
+                  {pricing!.modelSource === "ai" ? "AI WIN PROBABILITY" : "CLAUDE BET CONFIDENCE"}
+                </p>
+                <p className="font-mono text-label-sm text-ufc-gray-2 mt-1 break-words">
                   {sourceLabel(current)} · {formatAge(current.capturedAt, now)}
                   {pricing?.moneyline ? " · MONEYLINE" : ""} · {a.devigged ? "VIG REMOVED" : "VIG NOT REMOVED"}
                   {a.ev !== null ? ` · EV ${formatSignedMoney(a.ev * 100)} PER $100` : ""}
@@ -341,7 +382,7 @@ function BetCard({
                   },
                 ]}
                 defaultStake={a && !a.noBet ? a.stake : null}
-                modelProbability={bet.confidence}
+                modelProbability={pricing?.model ?? bet.confidence}
                 fairProbability={pricing?.fair ?? null}
                 opposingOdds={pricing?.opposingOdds ?? null}
                 onClose={() => setLogging(false)}

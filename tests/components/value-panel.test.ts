@@ -167,3 +167,67 @@ describe("RecommendedBet pricing (QA bug 5)", () => {
     expect(p.a!.devigged).toBe(false);
   });
 });
+
+describe("RecommendedBet 'X to win' uses the AI side probability (review it5)", () => {
+  // Demo fight 3: Valen Calloway-Reyes (48) 1.77 vs Ignatius Thornbury (41) 2.09 at DemoBook.
+  // Claude's bet confidence 0.60 differs from the AI's win probability 0.69.
+  const V = 48;
+  const T = 41;
+  const fight3: OddsResponse = {
+    fightId: 3,
+    moneyline: {
+      [T]: line("Ignatius Thornbury", T, [point(11, 2.09)]),
+      [V]: line("Valen Calloway-Reyes", V, [point(12, 1.77)]),
+    },
+    bets: {},
+  };
+  const sides: [{ id: number; name: string; modelProb: number }, { id: number; name: string; modelProb: number }] = [
+    { id: V, name: "Valen Calloway-Reyes", modelProb: 0.69 },
+    { id: T, name: "Ignatius Thornbury", modelProb: 0.31 },
+  ];
+  const rec = { id: 6, bet_type: "moneyline", pick: "Valen Calloway-Reyes to win", reasoning: "r", confidence: 0.6 };
+
+  function recCard(s: { id: number; modelProb: number | null }[]) {
+    return renderToStaticMarkup(
+      createElement(RecommendedBet, { bets: [rec], fightId: 3, sides: s, odds: fight3, onOddsChanged: () => {}, now: Date.parse(AT), settled: false })
+    ).replace(/<!-- -->/g, "");
+  }
+  const recEdge = (html: string) => html.match(/>EDGE<\/dt><dd[^>]*>([^<]+)</)?.[1];
+  const recStake = (html: string) => html.match(/>STAKE<\/dt><dd[^>]*><span[^>]*>([^<]+)</)?.[1];
+
+  it("shows the same edge and stake as the value panel's card for X", () => {
+    const panelHtml = renderToStaticMarkup(
+      createElement(ValuePanel, {
+        fightId: 3,
+        sides,
+        odds: fight3,
+        status: "ready",
+        onRetry: () => {},
+        onChanged: () => {},
+        now: Date.parse(AT),
+        settled: false,
+      })
+    ).replace(/<!-- -->/g, "");
+    const panelEdge = edges(panelHtml)[0];
+    const panelStake = panelHtml.match(/data-testid="stake-48"><span[^>]*>([^<]+)</)?.[1];
+    expect(panelEdge).toBe("+15 PTS");
+    expect(panelStake).toBe("$50");
+
+    const html = recCard(sides);
+    expect(recEdge(html)).toBe(panelEdge);
+    expect(recStake(html)).toBe(panelStake);
+    expect(html).toContain("MODEL 69% · AI WIN PROBABILITY");
+    expect(html).not.toContain("CLAUDE BET CONFIDENCE");
+
+    const p = priceBet(rec, fight3, DEFAULT_BANKROLL, sides);
+    expect(p).toMatchObject({ model: 0.69, modelSource: "ai", selection: `ml:${V}` });
+  });
+
+  it("falls back to Claude's bet confidence, labelled, only without an AI probability for X", () => {
+    const html = recCard([{ id: V, modelProb: null }, { id: T, modelProb: null }]);
+    expect(recEdge(html)).toBe(formatEdge(0.6 - (1 / 1.77) / (1 / 1.77 + 1 / 2.09)));
+    expect(recEdge(html)).toBe("+6 PTS");
+    expect(html).toContain("MODEL 60% · CLAUDE BET CONFIDENCE");
+    expect(priceBet(rec, fight3, DEFAULT_BANKROLL)).toMatchObject({ model: 0.6, modelSource: "bet" });
+  });
+});

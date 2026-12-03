@@ -42,9 +42,12 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   treat a stake as an upper bound for a bet you would make anyway, never as a
   reason to bet.
 - **Recommended bets** (fight page): an "X to win" card is X's moneyline,
-  priced from X's line with the value panel's fair probability, so both show
-  the same edge; other picks show EDGE VS IMPLIED (Claude's confidence
-  against the price with vig).
+  priced from X's line with the AI's win probability for X and the value
+  panel's fair probability, so both show the same edge and stake (and LOG BET
+  stores that probability); only when the AI has no probability for X does
+  the card use Claude's bet confidence, labelled CLAUDE BET CONFIDENCE. Other
+  picks show EDGE VS IMPLIED (Claude's bet confidence against the price with
+  vig).
 - **Edge precision**: every edge in the app is shown in whole points, rounded
   (one decimal under 1 point), and its colour (teal from +2, red from -2) and
   the value spot count follow the number shown.
