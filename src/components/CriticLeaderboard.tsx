@@ -189,11 +189,11 @@ export default function CriticLeaderboard() {
                   <th scope="col" className="py-2 pr-2 font-normal hidden md:table-cell">GROUP</th>
                   <th scope="col" className="py-2 pr-2 font-normal text-right hidden sm:table-cell">PICKS</th>
                   <th scope="col" className="py-2 pr-2 font-normal text-right">W-L</th>
-                  <th scope="col" className="py-2 pr-2 font-normal text-right">HIT</th>
+                  <th scope="col" className="py-2 pr-2 font-normal text-right hidden sm:table-cell">HIT</th>
                   <th scope="col" className="py-2 pr-2 font-normal sm:pl-4">
                     <abbr title="95% Wilson lower bound of the hit rate" className="no-underline">WILSON</abbr>
                   </th>
-                  <th scope="col" className="py-2 pr-2 font-normal text-right hidden md:table-cell">UNITS</th>
+                  <th scope="col" className="py-2 pr-2 font-normal text-right">UNITS</th>
                   <th scope="col" className="py-2 font-normal hidden lg:table-cell">FORM</th>
                 </tr>
               </thead>
@@ -212,13 +212,17 @@ export default function CriticLeaderboard() {
                       <td className={`py-2.5 pr-2 font-display text-display-sm ${special ? "pl-2 text-ufc-gold" : "text-white"}`}>
                         {row.rank}
                       </td>
-                      <th scope="row" className="py-2.5 pr-2 text-left font-normal max-w-[140px] sm:max-w-none">
+                      <th scope="row" className="py-2.5 pr-2 text-left font-normal max-w-[108px] min-[360px]:max-w-[140px] sm:max-w-none">
                         <div className={`font-display text-body tracking-wide uppercase truncate ${special ? "text-ufc-gold" : "text-white"}`}>
                           {row.label}
                         </div>
                         <div className="md:hidden font-mono text-label-sm text-ufc-gray-2 uppercase truncate">
                           {row.group}
                           {row.picks < SMALL_SAMPLE ? ` · N ${row.picks}` : ""}
+                        </div>
+                        {/* HIT has no column below sm (UNITS keeps its place), so it goes here. */}
+                        <div className="sm:hidden font-mono text-label-sm text-ufc-gray-2 uppercase">
+                          HIT {pct(row.hit_rate)}
                         </div>
                       </th>
                       <td className="py-2.5 pr-2 hidden md:table-cell text-ufc-gray-1 uppercase text-label-md">
@@ -228,12 +232,12 @@ export default function CriticLeaderboard() {
                       <td className="py-2.5 pr-2 text-right text-white whitespace-nowrap">
                         {row.correct}-{row.wrong}
                       </td>
-                      <td className="py-2.5 pr-2 text-right text-white">{pct(row.hit_rate)}</td>
+                      <td className="py-2.5 pr-2 text-right text-white hidden sm:table-cell">{pct(row.hit_rate)}</td>
                       <td className="py-2.5 pr-2 sm:pl-4 text-white">
                         <WilsonBar row={row} />
                       </td>
                       <td
-                        className={`py-2.5 pr-2 text-right hidden md:table-cell ${
+                        className={`py-2.5 pr-2 text-right whitespace-nowrap ${
                           row.units === null
                             ? "text-ufc-gray-2"
                             : row.units > 0
