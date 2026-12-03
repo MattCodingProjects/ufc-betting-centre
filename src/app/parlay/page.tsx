@@ -29,6 +29,7 @@ import {
   gradeLeg,
   parseStoredSlip,
   SLIP_STORAGE_KEY,
+  slipLogModel,
   type FightResult,
   type LegGrade,
   type ParlayFight,
@@ -722,7 +723,7 @@ export default function ParlayPage() {
               })
             )}
             defaultStake={stakeAmount}
-            modelProbability={combined.modelLegs === combined.activeLegs ? combined.probability : null}
+            {...slipLogModel(combined, correlated.size)}
             onClose={() => setLogging(false)}
             onLogged={(bet) => {
               setLogged({ bet, slipKey });

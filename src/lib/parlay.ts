@@ -617,6 +617,24 @@ export function combine(legs: CombineLeg[]): Combined {
   };
 }
 
+/**
+ * What the LOG PARLAY dialog gets for the model side of a slip. A slip with
+ * same-fight legs is correlated: the product of its leg probabilities is
+ * wrong, so the dialog gets no model probability (no EV, edge or Kelly stake,
+ * and none is stored on the bet) and says why. Otherwise the combined
+ * probability, only when every active leg has a model probability.
+ */
+export function slipLogModel(
+  combined: Pick<Combined, "probability" | "modelLegs" | "activeLegs">,
+  correlatedCount: number
+): { modelProbability: number | null; correlated: boolean } {
+  if (correlatedCount > 0) return { modelProbability: null, correlated: true };
+  return {
+    modelProbability: combined.modelLegs === combined.activeLegs ? combined.probability : null,
+    correlated: false,
+  };
+}
+
 /* ---------- stored slip ---------- */
 
 export const SLIP_STORAGE_KEY = "ufc-bc-parlay";

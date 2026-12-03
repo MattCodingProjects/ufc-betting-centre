@@ -1,5 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  ValueGrid,
+  UNRELIABLE_CORRELATED,
+  storedModelProbability,
   duplicateText,
   fairFor,
   findDuplicateBets,
@@ -12,6 +17,7 @@ import {
   stakeWarnings,
 } from "@/components/LogBetDialog";
 import { parseOddsInput } from "@/lib/odds";
+import { combine, correlatedFights, slipLogModel } from "@/lib/parlay";
 
 const settings = { bankroll: 1000, kellyFraction: 0.25, maxStakePct: 0.05 };
 
@@ -159,5 +165,43 @@ describe("matchup line", () => {
 
   it("does not repeat an event name already in the matchup", () => {
     expect(legFight({ fightId: 1, matchup: "A vs B · Demo Championship 3" }, null, ctx).eventName).toBeNull();
+  });
+});
+
+describe("LOG PARLAY on a correlated slip (same-fight legs)", () => {
+  // Reviewer's slip: fight 3 Calloway-Reyes ML 1.77 (AI 0.69) + "does not go the distance" 1.47 (0.75).
+  const legs = [
+    { fightId: 3, odds: 1.77, modelProb: 0.69, grade: "PENDING" as const },
+    { fightId: 3, odds: 1.47, modelProb: 0.75, grade: "PENDING" as const },
+  ];
+  const combined = combine(legs);
+
+  it("gives the dialog no model probability and marks it correlated", () => {
+    // The product (0.5175 at 2.60) would show a positive edge and a Kelly stake.
+    expect(priceValue(combined.probability, combined.decimal, settings, null).kellyStake).toBeGreaterThan(0);
+    const model = slipLogModel(combined, correlatedFights(legs).size);
+    expect(model).toEqual({ modelProbability: null, correlated: true });
+    // Different fights: the combined probability as before.
+    const apart = [legs[0], { ...legs[1], fightId: 4 }];
+    expect(slipLogModel(combine(apart), correlatedFights(apart).size)).toEqual({
+      modelProbability: combine(apart).probability,
+      correlated: false,
+    });
+  });
+
+  it("shows model, edge and EV as unreliable, NO BET (CORRELATED LEGS), and stores no model probability", () => {
+    const v = priceValue(combined.probability, combined.decimal, settings, null, true);
+    expect(v).toMatchObject({ model: null, edge: null, ev: null, kellyStake: null, noBet: "CORRELATED LEGS", correlated: true });
+    expect(v.implied).toBeCloseTo(1 / (1.77 * 1.47), 10);
+    expect(storedModelProbability(combined.probability, true)).toBeNull();
+    expect(storedModelProbability(0.5, false)).toBe(0.5);
+    expect(storedModelProbability(1.2, false)).toBeNull();
+
+    const html = renderToStaticMarkup(createElement(ValueGrid, { value: v, stake: 10, single: false })).replace(/<!-- -->/g, "");
+    expect(html.match(new RegExp(UNRELIABLE_CORRELATED.replace(/[()]/g, "\\$&"), "g"))).toHaveLength(3);
+    expect(html).toContain("NO BET");
+    expect(html).toContain("CORRELATED LEGS");
+    expect(html).not.toContain("text-ufc-teal");
+    expect(html).not.toContain("KELLY AT THIS PRICE");
   });
 });

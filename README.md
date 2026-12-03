@@ -111,7 +111,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     stay allowed there.
   - **Correlated legs**: two legs on the same fight are flagged, EV and edge
     are greyed out as UNRELIABLE (CORRELATED LEGS) and Kelly is off for the
-    slip, because multiplying their probabilities is wrong.
+    slip, because multiplying their probabilities is wrong. The LOG PARLAY
+    dialog does the same (model, edge and EV UNRELIABLE, STAKE NO BET) and
+    the bet is logged with no model probability.
   - **Grading** once a fight is final: moneyline legs win or lose, and a
     Draw voids them; method legs win only when that fighter wins by that
     method (a Draw or a DQ loses); rounds legs compare the elapsed time with

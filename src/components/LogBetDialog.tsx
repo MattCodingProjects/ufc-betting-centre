@@ -94,7 +94,16 @@ interface Props {
    * fairProbability is not passed (only for a market with a margin of 0 or more).
    */
   opposingOdds?: number | null;
+  /**
+   * Optional (parlays): the slip has same-fight legs, so the product of its
+   * leg probabilities is wrong. The dialog shows the model, edge and EV as
+   * unreliable, recommends no stake and stores no model probability.
+   */
+  correlated?: boolean;
 }
+
+/** Shown in place of a figure built on the product of correlated legs. */
+export const UNRELIABLE_CORRELATED = "UNRELIABLE (CORRELATED LEGS)";
 
 /* ---------- Pure helpers (exported for tests) ---------- */
 
@@ -141,6 +150,8 @@ export function fairFor(
 
 export interface PriceValue {
   model: number | null;
+  /** True for a slip with same-fight legs: model, edge, EV and stake are not to be trusted. */
+  correlated: boolean;
   /** Probability implied by the price taken, vig included. */
   implied: number | null;
   fair: number | null;
@@ -150,26 +161,39 @@ export interface PriceValue {
   ev: number | null;
   /** Kelly stake at the price taken under the bankroll settings. */
   kellyStake: number | null;
-  noBet: NoBetReason | null;
+  noBet: NoBetReason | "CORRELATED LEGS" | null;
+}
+
+/** Model probability stored with the bet: none for a correlated slip or an out-of-range value. */
+export function storedModelProbability(model: number | null | undefined, correlated: boolean): number | null {
+  if (correlated) return null;
+  return typeof model === "number" && model > 0 && model < 1 ? model : null;
 }
 
 /**
  * Model, implied, edge and EV at the price being typed, via assess() with
  * no de-vig: a price you took is never de-vigged against another source.
+ * A correlated slip gets no model figures and no stake (CORRELATED LEGS).
  */
 export function priceValue(
   model: number | null | undefined,
   decimal: number | null,
   settings: Pick<BankrollPrefs, "bankroll" | "kellyFraction" | "maxStakePct">,
-  fair: number | null
+  fair: number | null,
+  correlated = false
 ): PriceValue {
-  const m = typeof model === "number" && model > 0 && model < 1 ? model : null;
+  const m = storedModelProbability(model, correlated);
+  const implied = decimal !== null && validDecimal(decimal) ? impliedProb(decimal) : null;
+  if (correlated) {
+    return { model: null, correlated, implied, fair, edge: null, ev: null, kellyStake: null, noBet: "CORRELATED LEGS" };
+  }
   if (decimal === null || !validDecimal(decimal)) {
-    return { model: m, implied: null, fair, edge: null, ev: null, kellyStake: null, noBet: "NO PRICE" };
+    return { model: m, correlated, implied: null, fair, edge: null, ev: null, kellyStake: null, noBet: "NO PRICE" };
   }
   const a = assess(m, decimal, settings);
   return {
     model: m,
+    correlated,
     implied: impliedProb(decimal),
     fair,
     edge: a?.edge ?? null,
@@ -272,6 +296,7 @@ export default function LogBetDialog({
   matchup = null,
   fairProbability = null,
   opposingOdds = null,
+  correlated = false,
 }: Props) {
   const id = useId();
   const { settings } = useBankroll();
@@ -355,7 +380,7 @@ export default function LogBetDialog({
   const stakeError = touched && stake === null ? "ENTER A STAKE ABOVE $0 (UP TO 2 DECIMALS)" : null;
   const kind = legs.length > 1 ? "PARLAY" : "SINGLE";
   const fair = legs.length === 1 ? fairFor(fairProbability, legs[0].odds, opposingOdds) : null;
-  const value = priceValue(modelProbability, combined, settings, fair);
+  const value = priceValue(modelProbability, combined, settings, fair, correlated);
   const warnings = stakeWarnings(stake, settings);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -378,8 +403,7 @@ export default function LogBetDialog({
         body: JSON.stringify({
           stake,
           kind: legs.length > 1 ? "parlay" : "single",
-          modelProbability:
-            modelProbability !== null && modelProbability > 0 && modelProbability < 1 ? modelProbability : null,
+          modelProbability: storedModelProbability(modelProbability, correlated),
           note: note.trim() || null,
           legs: legs.map((l, i) => ({
             fightId: l.fightId,
@@ -531,9 +555,11 @@ export default function LogBetDialog({
               </p>
             ) : (
               <p key="hint" id={`${id}-stake-msg`} className="font-mono text-label-sm mt-1 text-ufc-gray-2">
-                {defaultStake && defaultStake > 0
-                  ? `SUGGESTED ${formatMoney(defaultStake)} (KELLY, YOUR BANKROLL SETTINGS)`
-                  : "NO SUGGESTED STAKE"}
+                {correlated
+                  ? "NO SUGGESTED STAKE (CORRELATED LEGS)"
+                  : defaultStake && defaultStake > 0
+                    ? `SUGGESTED ${formatMoney(defaultStake)} (KELLY, YOUR BANKROLL SETTINGS)`
+                    : "NO SUGGESTED STAKE"}
               </p>
             )}
             {/* Warnings, not errors: the bet can still be logged. Each mounts
@@ -666,17 +692,24 @@ function signedPts(edge: number): string {
   return `${formatEdgePoints(edge)} PTS`;
 }
 
+/** A figure that cannot be trusted on a correlated slip, greyed out. */
+function Unreliable() {
+  return <span className="text-ufc-gray-1" data-unreliable="true">{UNRELIABLE_CORRELATED}</span>;
+}
+
 /**
  * Model %, fair and implied %, edge, EV and the verdict at the price being
  * typed. Not a live region: it changes on every keystroke.
  */
-function ValueGrid({ value, stake, single }: { value: PriceValue; stake: number | null; single: boolean }) {
+export function ValueGrid({ value, stake, single }: { value: PriceValue; stake: number | null; single: boolean }) {
   const evTone = value.ev === null ? "" : value.ev > 0 ? "text-ufc-teal" : value.ev < 0 ? "text-ufc-red" : "";
   return (
     <div className="border border-ufc-border p-3 mt-4" data-testid="log-bet-value">
       <div className="font-mono text-label-sm text-ufc-gold">AT THIS PRICE</div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 mt-2">
-        <Cell label="MODEL">{value.model !== null ? formatPct(value.model) : "N/A"}</Cell>
+        <Cell label="MODEL">
+          {value.correlated ? <Unreliable /> : value.model !== null ? formatPct(value.model) : "N/A"}
+        </Cell>
         <Cell label="IMPLIED" sub="VIG INCLUDED">
           {value.implied !== null ? formatPct(value.implied) : "N/A"}
         </Cell>
@@ -685,18 +718,26 @@ function ValueGrid({ value, stake, single }: { value: PriceValue; stake: number 
             {value.fair !== null ? formatPct(value.fair) : "N/A"}
           </Cell>
         )}
-        <Cell label="EDGE" sub="MODEL - IMPLIED">
-          <span
-            className={`font-bold ${value.edge === null ? "" : value.edge > 0 ? "text-ufc-teal" : value.edge < 0 ? "text-ufc-red" : ""}`}
-          >
-            {value.edge !== null ? signedPts(value.edge) : "N/A"}
-          </span>
+        <Cell label="EDGE" sub={value.correlated ? undefined : "MODEL - IMPLIED"}>
+          {value.correlated ? (
+            <Unreliable />
+          ) : (
+            <span
+              className={`font-bold ${value.edge === null ? "" : value.edge > 0 ? "text-ufc-teal" : value.edge < 0 ? "text-ufc-red" : ""}`}
+            >
+              {value.edge !== null ? signedPts(value.edge) : "N/A"}
+            </span>
+          )}
         </Cell>
         <Cell
           label="EV PER $100"
           sub={value.ev !== null && stake !== null ? `${formatSignedMoney(value.ev * stake)} ON YOUR STAKE` : undefined}
         >
-          <span className={evTone}>{value.ev !== null ? formatSignedMoney(value.ev * 100) : "N/A"}</span>
+          {value.correlated ? (
+            <Unreliable />
+          ) : (
+            <span className={evTone}>{value.ev !== null ? formatSignedMoney(value.ev * 100) : "N/A"}</span>
+          )}
         </Cell>
         <Cell label="STAKE" sub={value.noBet ? undefined : "KELLY AT THIS PRICE"}>
           {value.noBet ? (
