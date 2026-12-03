@@ -461,3 +461,46 @@ def test_selection_vectors_cover_the_rules():
     assert any(" " in s for s in inputs)
     assert any(s.rstrip().endswith("!") for s in inputs)
     assert any(s != s.strip() for s in inputs)
+
+
+# ---------------------------------------------------------------------------
+# AI reasoning matches the scheduled length
+# ---------------------------------------------------------------------------
+
+
+def test_ai_reasoning_uses_the_scheduled_rounds(seeded):
+    rows = seeded.execute(
+        """SELECT f.id, f.weight_class, f.bout_order,
+             (SELECT MAX(x.bout_order) FROM fights x WHERE x.event_id = f.event_id) AS top,
+             p.reasoning
+           FROM fights f JOIN predictions p ON p.fight_id = f.id
+           WHERE p.source_type = 'ai' AND p.reasoning IS NOT NULL"""
+    ).fetchall()
+    assert rows
+    five = 0
+    for r in rows:
+        title = "title" in r["weight_class"].lower()
+        main = r["bout_order"] == r["top"]
+        text = r["reasoning"]
+        if title or main:
+            five += 1
+            assert "three rounds" not in text and "three-round" not in text, r["id"]
+            assert ("five-round title fight" if title else "five-round main event") in text, r["id"]
+        else:
+            assert "five" not in text and "three-round bout" in text, r["id"]
+    assert five >= 3  # title fights and main events of the analysed cards
+
+
+def test_scheduled_rounds_rule():
+    assert seed_demo.scheduled_rounds("Lightweight Title Bout", 3, 12) == 5
+    assert seed_demo.scheduled_rounds("Welterweight", 12, 12) == 5
+    assert seed_demo.scheduled_rounds("Welterweight", 11, 12) == 3
+    text = seed_demo.ai_reasoning(
+        {"name": "Ana Bell", "sig_strikes_per_min": 5.0, "striking_accuracy": 50.0,
+         "strikes_absorbed_per_min": 3.0, "takedown_avg": 1.0, "takedown_accuracy": 40.0,
+         "takedown_defense": 70.0, "reach": 70},
+        {"name": "Cy Dunn", "sig_strikes_per_min": 4.0, "striking_accuracy": 45.0,
+         "strikes_absorbed_per_min": 4.0, "takedown_avg": 0.5, "takedown_accuracy": 30.0,
+         "takedown_defense": 60.0, "reach": 69},
+        "Decision", 0.6, 5, "five-round title fight")
+    assert "over five rounds" in text and "five-round title fight" in text

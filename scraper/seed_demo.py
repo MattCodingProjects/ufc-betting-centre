@@ -322,7 +322,27 @@ def fighter_score(f):
     return striking + grappling + f["takedown_defense"] / 40
 
 
-def ai_reasoning(pick, other, method, conf):
+def scheduled_rounds(wc_label, bout_order, card_size):
+    """5 for a title bout or the main event (top of the card), else 3.
+
+    Same rule as scheduledRoundsSql() in src/lib/parlay.ts and analyze.py.
+    """
+    return 5 if "title" in wc_label.lower() or bout_order == card_size else 3
+
+
+def bout_kind(wc_label, bout_order, card_size):
+    """'five-round title fight', 'five-round main event' or 'three-round bout'."""
+    if "title" in wc_label.lower():
+        return "five-round title fight"
+    if bout_order == card_size:
+        return "five-round main event"
+    return "three-round bout"
+
+
+ROUND_WORDS = {3: "three", 5: "five"}
+
+
+def ai_reasoning(pick, other, method, conf, rounds=3, kind="three-round bout"):
     pct = round(conf * 100)
     p_first, o_first = pick["name"].split()[0], other["name"].split()[0]
     if pick["sig_strikes_per_min"] >= other["sig_strikes_per_min"]:
@@ -331,7 +351,7 @@ def ai_reasoning(pick, other, method, conf):
             f"at {pick['striking_accuracy']:.0f}% accuracy, against {other['name']}'s "
             f"{other['sig_strikes_per_min']} at {other['striking_accuracy']:.0f}%. "
             f"With {o_first} absorbing {other['strikes_absorbed_per_min']} per minute, "
-            f"{p_first} should own the volume battle over three rounds."
+            f"{p_first} should own the volume battle over {ROUND_WORDS.get(rounds, rounds)} rounds."
         )
     else:
         striking = (
@@ -354,7 +374,7 @@ def ai_reasoning(pick, other, method, conf):
         )
     return (
         f"{striking}\n\n{grappling} Reach is {pick['reach']} versus {other['reach']}.\n\n"
-        f"Demo projection: {pick['name']} by {method} at {pct}% confidence. "
+        f"Demo projection for this {kind}: {pick['name']} by {method} at {pct}% confidence. "
         f"This is generated demo text, not a real handicapping model."
     )
 
@@ -532,7 +552,11 @@ def seed(db):
                 """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id,
                    confidence, method_of_victory, reasoning, created_at)
                    VALUES (?, 'ai', 'Claude AI', ?, ?, ?, ?, ?)""",
-                (fight_id, pick["id"], conf, method, ai_reasoning(pick, other, method, conf), ts_win),
+                (fight_id, pick["id"], conf, method,
+                 ai_reasoning(pick, other, method, conf,
+                              scheduled_rounds(wc_label, bout_order, n),
+                              bout_kind(wc_label, bout_order, n)),
+                 ts_win),
             )
             db.execute(
                 """INSERT INTO predictions (fight_id, source_type, source_name, picked_fighter_id,
