@@ -123,8 +123,9 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     while ledger legs reference it (the scraper logs a warning); settle or
     void that bet by hand.
 - **Freshness**: the navbar shows LAST SYNC with its age (teal fresh, gold
-  stale, red failed; hover for each scraper), and the home page shows one chip
-  per scraper. Every scraper run is recorded in `scraper_runs`.
+  stale, red failed; click or press it to open a panel with each scraper's
+  state and age, Escape closes it), and the home page shows one chip per
+  scraper. Every scraper run is recorded in `scraper_runs`.
 
 ## API conventions
 
@@ -279,7 +280,7 @@ Scripts run by hand read only the shell environment.
 | `UFC_RECORD_RUNS` | `1` | scrapers, refresh route | `0`, `false`, `no` or `off` stops recording runs in `scraper_runs` (the test suites do this). |
 | `UFC_RUN_ORIGIN` | `script` | scrapers | Origin stored with each run: `script`, `refresh` or `demo`. The refresh route sets `refresh`. |
 | `SCRAPER_PYTHON` | `scraper/venv/bin/python3` (`scraper\venv\Scripts\python.exe` on Windows) | refresh route | Python interpreter the refresh button runs the scrapers with. |
-| `UFC_ALLOWED_HOSTS` | none | app (`/api/refresh`, `/api/odds` writes) | Comma-separated extra host names (a port is ignored) the app may be reached under for requests that change data, e.g. `ufc.lan,192.168.1.20`. `localhost`, `127.0.0.1` and `::1` are always allowed; any other Host header gets 403, which blocks DNS rebinding. |
+| `UFC_ALLOWED_HOSTS` | none | app writes (`POST /api/refresh`, `POST`/`DELETE /api/odds`, `POST /api/bets`, `PATCH`/`DELETE /api/bets/[id]`) | Comma-separated extra host names (a port is ignored) the app may be reached under for requests that change data, e.g. `ufc.lan,192.168.1.20`. `localhost`, `127.0.0.1` and `::1` are always allowed; any other Host header gets 403, which blocks DNS rebinding. |
 
 `scraper/README.md` covers the scrapers in more depth.
 

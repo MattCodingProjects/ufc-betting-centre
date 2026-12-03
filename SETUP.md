@@ -176,7 +176,7 @@ Doing all three (rebuild, then chmod, then rm .next, then dev) is a safe one-sho
 ## Common issues
 
 - **"No events loaded yet" + 500 on `/api/events`**: native sqlite binary is for the wrong OS. Run `npm rebuild better-sqlite3`.
-- **Every refresh step fails with a red X**: either (a) the Python venv doesn't exist on this machine (or `SCRAPER_PYTHON` points somewhere wrong), or (b) the dev server is running an old cached version of the route; restart `npm run dev`. The navbar's LAST SYNC turns red when the latest run failed; hover it to see each scraper's status.
+- **Every refresh step fails with a red X**: either (a) the Python venv doesn't exist on this machine (or `SCRAPER_PYTHON` points somewhere wrong), or (b) the dev server is running an old cached version of the route; restart `npm run dev`. The navbar's LAST SYNC turns red when the latest run failed; click it to open a panel with each scraper's status.
 - **AI analysis step shows SKIPPED · NO API KEY**: `ANTHROPIC_API_KEY` is not in `.env.local` (or the shell). Add it and restart `npm run dev`.
 - **AI analysis step fails alone**: check the dev server console. A Claude refusal or a cut-off reply counts as a failure for that fight and keeps its previous analysis. A suggested bet with an unsupported `bet_type` is dropped quietly (logged only with `SCRAPER_LOG_LEVEL=DEBUG`).
 - **Upcoming demo events are gone or show as past**: the demo dates are relative to the day you seeded. Run `python3 scraper/seed_demo.py --reset`.
