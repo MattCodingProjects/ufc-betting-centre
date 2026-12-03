@@ -15,9 +15,11 @@
  *   fight has a result the grader cannot read and the user marks it).
  *
  * Closing line value (CLV) of a leg is `taken / closing - 1`, where taken is
- * the decimal price the bet was logged at and closing the last price
+ * the decimal price the bet was logged at and closing the last market price
  * recorded for the same selection before the event start (22:00 UTC on the
- * event date, EVENT_START_OFFSET in eventDates.ts). Positive CLV means the
+ * event date, EVENT_START_OFFSET in eventDates.ts). Market prices only:
+ * hand-entered prices (odds_snapshots.source = 'manual') never count as the
+ * close, since a price you typed is not the market. Positive CLV means the
  * bet beat the closing line. A parlay's CLV compares the product of the
  * taken prices with the product of the closing prices of its legs that are
  * not void, when every such leg has a closing price.

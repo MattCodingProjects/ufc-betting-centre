@@ -194,6 +194,7 @@ const LEGS_SQL = `SELECT l.id, l.bet_id, l.fight_id, l.market, l.selection, l.la
     fa.name AS fighter_a, fb.name AS fighter_b,
     (SELECT o.odds_decimal FROM odds_snapshots o
       WHERE o.fight_id = l.fight_id AND o.selection = l.selection
+        AND o.source <> 'manual'
         AND o.captured_at < datetime(e.date, @offset)
       ORDER BY o.captured_at DESC, o.id DESC LIMIT 1) AS closing,
     datetime('now') >= datetime(e.date, @offset) AS closing_final

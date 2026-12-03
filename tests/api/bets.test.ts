@@ -377,6 +377,49 @@ describe("closing line value", () => {
     expect(res.body.clvFinal).toBe(true);
   });
 
+  it("ignores hand-entered prices: CLV is against the last market snapshot", async () => {
+    const f = fight(UPCOMING);
+    const sel = `ml:${f.fighter_b_id}`;
+    const market = query<{ odds_decimal: number }>(
+      `SELECT odds_decimal FROM odds_snapshots WHERE fight_id = ? AND selection = ? AND source <> 'manual'
+       ORDER BY captured_at DESC, id DESC LIMIT 1`,
+      f.id,
+      sel
+    );
+    expect(market).toHaveLength(1);
+    const closing = market[0].odds_decimal;
+    const taken = 6.0;
+    expect(taken).not.toBe(closing);
+    // Your own typed price, newer than the market snapshot and equal to the price taken.
+    exec(
+      `INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, odds_decimal, source, captured_at)
+       VALUES (?, 'moneyline', ?, ?, 'mine', ?, 'manual', datetime('now'))`,
+      f.id,
+      sel,
+      f.fighter_b_id,
+      taken
+    );
+    const res = await create({ stake: 10, legs: [{ fightId: f.id, selection: sel, odds: taken }] });
+    const leg = res.body.legs[0];
+    expect(leg.closingOdds).toBe(closing);
+    expect(leg.clv).not.toBe(0);
+    expect(leg.clv).toBeCloseTo(taken / closing - 1, 10);
+    expect(res.body.clv).toBeCloseTo(taken / closing - 1, 10);
+  });
+
+  it("has no CLV when the only prices are hand-entered", async () => {
+    const sel = "Wins by DQ in round 7";
+    exec(
+      `INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, odds_decimal, source, captured_at)
+       VALUES (?, 'other', 'bet:wins by dq in round 7', NULL, ?, 30, 'manual', datetime('now'))`,
+      UPCOMING,
+      sel
+    );
+    const res = await create({ stake: 10, legs: [{ fightId: UPCOMING, selection: sel, odds: 30 }] });
+    expect(res.body.legs[0].closingOdds).toBeNull();
+    expect(res.body.clv).toBeNull();
+  });
+
   it("has no CLV for a selection without prices", async () => {
     const res = await create({ stake: 10, legs: [{ fightId: UPCOMING, selection: "Wins by DQ in round 9", odds: 40 }] });
     expect(res.body.legs[0].closingOdds).toBeNull();
