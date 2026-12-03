@@ -121,6 +121,54 @@ def test_prompt_asks_for_method():
     assert "No detailed stats available" in prompt  # fighter B has none
 
 
+def _prompt_row(**over):
+    row = {f"{p}_{k}": None for p in ("fa", "fb") for k in
+           ("height", "reach", "stance", "sspm", "sacc", "td", "tdacc", "tddef", "sub")}
+    row.update(fa_name="A", fb_name="B", fa_wins=1, fa_losses=0, fa_draws=0,
+               fb_wins=2, fb_losses=1, fb_draws=0, weight_class="Lightweight")
+    row.update(over)
+    return row
+
+
+@pytest.mark.parametrize("over, rounds, why", [
+    ({}, 3, "3 rounds"),
+    ({"title_bout": 0, "main_event": 0}, 3, "3 rounds"),
+    ({"weight_class": "Lightweight Title Bout"}, 5, "5 rounds (title fight)"),
+    ({"title_bout": 1, "main_event": 1}, 5, "5 rounds (title fight)"),
+    ({"title_bout": 0, "main_event": 1}, 5, "5 rounds (main event)"),
+])
+def test_prompt_states_the_scheduled_rounds(over, rounds, why):
+    prompt = analyze.build_prompt(_prompt_row(**over))
+    assert f"Scheduled Length: {why}\n" in prompt
+    assert f"scheduled for {rounds} rounds of 5 minutes" in prompt
+    assert f'"goes the distance" means all {rounds} rounds' in prompt
+    assert f"Never describe it as a {3 if rounds == 5 else 5}-round fight" in prompt
+
+
+def test_prompt_keeps_the_answer_schema():
+    # The scheduled length only adds prompt text; the structured output
+    # schema the reply must match is unchanged.
+    prompt = analyze.build_prompt(_prompt_row(main_event=1))
+    for field in analyze.RESULT_SCHEMA["required"]:
+        assert field in prompt
+    assert set(analyze.RESULT_SCHEMA["properties"]) == {
+        "picked_winner", "winner_confidence", "method_of_victory", "analysis", "recommended_bets"}
+
+
+def test_fights_sql_marks_title_bouts_and_the_main_event(db):
+    eid = add_event(db, "UFC 998", days=2)
+    main = add_fight(db, eid, "Aldric Ashcombe", "Mateusz Rębecki", 3)
+    co = add_fight(db, eid, "Dorian Dunmore", "Emeric Everhart", 2)
+    title = add_fight(db, eid, "Fabian Fairweather", "Gideon Greaves", 1)
+    db.execute("UPDATE fights SET weight_class = 'Flyweight Title Bout' WHERE id = ?", (title,))
+    db.commit()
+    rows = {r["id"]: r for r in db.execute(analyze.FIGHTS_SQL).fetchall()}
+    assert analyze.scheduled_length(rows[main]) == (5, "5 rounds (main event)")
+    assert analyze.scheduled_length(rows[co]) == (3, "3 rounds")
+    assert analyze.scheduled_length(rows[title]) == (5, "5 rounds (title fight)")
+    assert "Scheduled Length: 5 rounds (main event)" in analyze.build_prompt(rows[main])
+
+
 # --- DB ----------------------------------------------------------------------
 
 

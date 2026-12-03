@@ -86,8 +86,15 @@ RESULT_SCHEMA = {
     "additionalProperties": False,
 }
 
+# Scheduled length: 5 rounds for a title bout (weight class says "Title") or
+# the main event (top bout_order of the card), else 3. Same rule as
+# scheduledRoundsSql() in src/lib/parlay.ts and seed_demo.scheduled_rounds().
 FIGHTS_SQL = f"""
-SELECT f.id, f.weight_class,
+SELECT f.id, f.weight_class, f.bout_order,
+    (CASE WHEN f.weight_class LIKE '%title%' THEN 1 ELSE 0 END) AS title_bout,
+    (CASE WHEN f.bout_order > 0 AND f.bout_order =
+        (SELECT MAX(sr.bout_order) FROM fights sr WHERE sr.event_id = f.event_id)
+      THEN 1 ELSE 0 END) AS main_event,
     fa.id as fa_id, fa.name as fa_name, fa.record_wins as fa_wins,
     fa.record_losses as fa_losses, fa.record_draws as fa_draws,
     fa.height as fa_height, fa.reach as fa_reach, fa.stance as fa_stance,
@@ -140,7 +147,31 @@ def format_fighter(fight, prefix):
     return "\n".join(parts) if parts else "No detailed stats available"
 
 
+def _field(fight, key, default=None):
+    """fight[key] for a sqlite3.Row or a dict, or default when it has no such key."""
+    try:
+        return fight[key] if key in fight.keys() else default
+    except (AttributeError, TypeError):
+        return default
+
+
+def scheduled_length(fight):
+    """(rounds, description) of a fight: 5 for a title fight or the main event, else 3.
+
+    Uses the title_bout / main_event columns of FIGHTS_SQL; without them a
+    weight class containing "title" still counts as a title fight.
+    """
+    title = bool(_field(fight, "title_bout")) or "title" in str(_field(fight, "weight_class") or "").lower()
+    if title:
+        return 5, "5 rounds (title fight)"
+    if _field(fight, "main_event"):
+        return 5, "5 rounds (main event)"
+    return 3, "3 rounds"
+
+
 def build_prompt(fight):
+    rounds, length = scheduled_length(fight)
+    other = 3 if rounds == 5 else 5
     return f"""You are a sharp MMA handicapper. Analyze this fight using ONLY the stats provided. Do not invent stats.
 
 FIGHTER A: {fight['fa_name']}
@@ -152,12 +183,14 @@ Record: {fight['fb_wins']}-{fight['fb_losses']}-{fight['fb_draws']}
 {format_fighter(fight, "fb")}
 
 Weight Class: {fight['weight_class']}
+Scheduled Length: {length}
 
 RULES FOR YOUR ANALYSIS:
 - Reference specific stats when making claims (e.g. "Fighter A lands 6.04 sig strikes per min vs Fighter B's 4.04").
 - If stats are missing, say so rather than guessing.
 - Be conservative with confidence. A 60-40 fight is genuinely close. Only go above 0.70 for massive mismatches.
 - Consider stylistic matchups: striker vs grappler, pressure vs counter, etc.
+- This fight is scheduled for {rounds} rounds of 5 minutes. Reason about pace, cardio and output over {rounds} rounds, and set rounds bets against that length ("goes the distance" means all {rounds} rounds). Never describe it as a {other}-round fight.
 - Pick the single most likely method of victory for your picked winner: "KO/TKO", "Submission" or "Decision".
 - For recommended bets, think about VALUE not just who wins. A -500 favorite has no value on moneyline.
 
