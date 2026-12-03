@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import BankrollSettings from "@/components/BankrollSettings";
 import PageTitle from "@/components/PageTitle";
 import LogBetDialog, { LOG_BET_BUTTON, type LogBetLeg } from "@/components/LogBetDialog";
@@ -8,6 +9,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { useBankroll } from "@/lib/useBankroll";
+import type { BetView } from "@/lib/bets";
 import {
   assess,
   formatMoney,
@@ -23,6 +25,7 @@ import {
   combine,
   correlatedFights,
   findConflicts,
+  findOpenDuplicate,
   gradeLeg,
   parseStoredSlip,
   SLIP_STORAGE_KEY,
@@ -107,6 +110,11 @@ export default function ParlayPage() {
   // Text no amount can start with ("abc") is flagged at once.
   const [stakeChecked, setStakeChecked] = useState(false);
   const [logging, setLogging] = useState(false);
+  // The bet the slip was last logged as, and the slip it was logged from
+  // (leg ids), so the success line and CLEAR SLIP show only for that slip.
+  const [logged, setLogged] = useState<{ bet: BetView; slipKey: string } | null>(null);
+  // Open ledger bets, to warn before the same slip is logged twice.
+  const [openBets, setOpenBets] = useState<BetView[]>([]);
   const formId = useId();
   const fightSelectRef = useRef<HTMLSelectElement>(null);
   const slipHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -146,6 +154,22 @@ export default function ParlayPage() {
     }
     setLoaded(true);
   }, []);
+
+  const fetchOpenBets = useCallback(async () => {
+    try {
+      const r = await fetch("/api/bets?status=open&limit=200", { cache: "no-store" });
+      if (!r.ok) return;
+      const data = (await r.json()) as { bets?: BetView[] };
+      setOpenBets(Array.isArray(data?.bets) ? data.bets : []);
+    } catch {
+      // the warning is a nicety; the slip works without it
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchOpenBets();
+  }, [fetchOpenBets]);
 
   // Move focus after an add, remove or clear has rendered.
   useEffect(() => {
@@ -278,6 +302,17 @@ export default function ParlayPage() {
     else if (assessment?.noBet) noBet = assessment.noBet;
   }
 
+  // Same-fight legs move together, so the product of their probabilities
+  // (and the EV and edge built on it) cannot be trusted.
+  const unreliable = correlated.size > 0 && !settled;
+
+  const slipKey = legs.map((l) => l.legId).join("|");
+  const justLogged = logged !== null && logged.slipKey === slipKey && legs.length > 0 ? logged.bet : null;
+  const duplicate = useMemo(
+    () => findOpenDuplicate(legs, openBets, justLogged?.id ?? null),
+    [legs, openBets, justLogged]
+  );
+
   const stakeAmount = parseStake(stakeText);
   const stakeInvalid =
     stakeText.trim() !== "" && stakeAmount === null && (stakeChecked || !couldBecomeStake(stakeText));
@@ -354,6 +389,7 @@ export default function ParlayPage() {
     pendingAnnounce.current = "Slip cleared.";
     setLegs([]);
     setAddError(null);
+    setLogged(null);
   }
 
   const p = combined.probability;
@@ -394,13 +430,27 @@ export default function ParlayPage() {
           <div className="text-label-sm font-mono text-ufc-gold">
             COMBINED PROBABILITY
           </div>
-          <div
-            className={`font-display text-[96px] sm:text-[120px] leading-[0.85] tracking-tighter mt-1 tabular-nums ${legs.length === 0 ? "text-ufc-gray-2" : probColor}`}
-            data-testid="combined-probability"
-          >
-            {legs.length === 0 || p === null ? "-" : formatProbability(p)}
-            {legs.length > 0 && p !== null && <span className="text-[56px]">%</span>}
-          </div>
+          {legs.length === 0 ? (
+            // Same height as the figure (one 0.85em line), so adding the
+            // first leg does not move the page.
+            <div
+              className="font-display text-[96px] sm:text-[120px] leading-[0.85] mt-1 h-[0.85em] flex items-center"
+              data-testid="combined-probability"
+              data-empty="true"
+            >
+              <span className="font-display text-display-md leading-none text-ufc-gray-1 tracking-wide">
+                NO LEGS YET
+              </span>
+            </div>
+          ) : (
+            <div
+              className={`font-display text-[96px] sm:text-[120px] leading-[0.85] tracking-tighter mt-1 tabular-nums ${probColor}`}
+              data-testid="combined-probability"
+            >
+              {p === null ? "-" : formatProbability(p)}
+              {p !== null && <span className="text-[56px]">%</span>}
+            </div>
+          )}
           <div className="text-label-sm font-mono text-ufc-gray-2 mt-1">
             {legs.length === 0
               ? "ADD LEGS TO BUILD YOUR PARLAY"
@@ -428,16 +478,28 @@ export default function ParlayPage() {
           <div className="text-label-sm font-mono text-ufc-gray-2">
             COMBINED ODDS
           </div>
-          <div
-            className="font-display text-[64px] text-white leading-[0.9] mt-1 tracking-tighter tabular-nums"
-            data-testid="combined-odds"
-          >
-            {combined.decimal !== null ? fmt(combined.decimal) : "-"}
-          </div>
+          {legs.length === 0 ? (
+            <div
+              className="font-display text-[64px] leading-[0.9] mt-1 h-[0.9em] flex items-center"
+              data-testid="combined-odds"
+              data-empty="true"
+            >
+              <span className="font-display text-display-sm leading-none text-ufc-gray-1 tracking-wide">NO PRICE YET</span>
+            </div>
+          ) : (
+            <div
+              className="font-display text-[64px] text-white leading-[0.9] mt-1 tracking-tighter tabular-nums"
+              data-testid="combined-odds"
+            >
+              {combined.decimal !== null ? fmt(combined.decimal) : "-"}
+            </div>
+          )}
           <div className="text-label-sm font-mono text-ufc-gray-2 mt-2">
-            {legs.length > 0 && combined.decimal === null && combined.activeLegs > 0
-              ? "ADD A PRICE TO EVERY LEG"
-              : "PRODUCT OF LEG PRICES · VOID LEGS EXCLUDED"}
+            {legs.length === 0
+              ? "PRODUCT OF THE LEG PRICES"
+              : combined.decimal === null && combined.activeLegs > 0
+                ? "ADD A PRICE TO EVERY LEG"
+                : "PRODUCT OF LEG PRICES · VOID LEGS EXCLUDED"}
           </div>
         </div>
       </div>
@@ -514,21 +576,43 @@ export default function ParlayPage() {
           <Metric label="PAYOUT" sub={payout !== null && stakeAmount !== null ? `PROFIT ${formatSignedMoney(payout - stakeAmount)}` : undefined}>
             <span data-testid="payout">{payout !== null ? formatMoney(payout) : "-"}</span>
           </Metric>
-          <Metric label="EXPECTED VALUE" sub={ev !== null ? "MODEL PROBABILITY" : undefined}>
+          <Metric
+            label="EXPECTED VALUE"
+            sub={ev === null ? undefined : unreliable ? UNRELIABLE : "MODEL PROBABILITY"}
+            muted={unreliable && ev !== null}
+          >
             <span
               data-testid="ev"
-              className={ev === null ? undefined : ev > 0 ? "text-ufc-teal" : ev < 0 ? "text-ufc-red" : undefined}
+              data-unreliable={unreliable && ev !== null ? "true" : undefined}
+              className={
+                ev === null || unreliable
+                  ? undefined
+                  : ev > 0
+                    ? "text-ufc-teal"
+                    : ev < 0
+                      ? "text-ufc-red"
+                      : undefined
+              }
             >
               {ev !== null ? formatSignedMoney(ev) : "-"}
             </span>
           </Metric>
           <Metric
-            label="EDGE"
-            sub={assessment && combined.decimal !== null ? `MARKET ${formatPct(1 / combined.decimal)}` : undefined}
+            label="EDGE VS IMPLIED"
+            sub={
+              assessment && combined.decimal !== null
+                ? unreliable
+                  ? UNRELIABLE
+                  : `IMPLIED ${formatPct(1 / combined.decimal)} · VIG IN`
+                : undefined
+            }
+            muted={unreliable && assessment !== null && assessment.edge !== null}
           >
-            {assessment && assessment.edge !== null
-              ? `${assessment.edge > 0 ? "+" : ""}${(assessment.edge * 100).toFixed(1)} PTS`
-              : "-"}
+            <span data-testid="edge" data-unreliable={unreliable && assessment?.edge != null ? "true" : undefined}>
+              {assessment && assessment.edge !== null
+                ? `${assessment.edge > 0 ? "+" : ""}${(assessment.edge * 100).toFixed(1)} PTS`
+                : "-"}
+            </span>
           </Metric>
           <Metric
             label="KELLY STAKE"
@@ -555,6 +639,7 @@ export default function ParlayPage() {
             type="button"
             onClick={() => setLogging(true)}
             disabled={legs.length === 0}
+            aria-describedby={duplicate ? `${formId}-duplicate` : undefined}
             className={LOG_BET_BUTTON}
             data-testid="log-parlay"
           >
@@ -564,6 +649,42 @@ export default function ParlayPage() {
           <span className="font-mono text-label-sm text-ufc-gray-2">
             {legs.length === 0 ? "ADD LEGS TO LOG THE SLIP" : "SAVES THE SLIP WITH EACH LEG'S PRICE TO YOUR LEDGER"}
           </span>
+        </div>
+        {duplicate && (
+          <p
+            id={`${formId}-duplicate`}
+            className="font-mono text-label-sm text-ufc-gold mt-3 break-words"
+            data-testid="duplicate-warning"
+          >
+            THIS SLIP IS ALREADY OPEN IN YOUR LEDGER ({formatMoney(duplicate.stake)} AT {fmt(duplicate.odds)}). LOGGING
+            IT AGAIN ADDS A SECOND BET.{" "}
+            <Link href="/ledger" className="underline underline-offset-2 hover:text-white">
+              VIEW LEDGER
+            </Link>
+          </p>
+        )}
+        <div role="status" className="mt-3" data-testid="log-status">
+          {justLogged && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border border-ufc-green/60 px-3 py-2">
+              <span className="font-mono text-label-sm text-ufc-green">
+                LOGGED: {formatMoney(justLogged.stake)} AT {fmt(justLogged.odds)} IS OPEN IN YOUR LEDGER.
+              </span>
+              <Link
+                href="/ledger"
+                className="font-mono text-label-sm text-ufc-gold underline underline-offset-2 hover:text-white"
+              >
+                VIEW LEDGER
+              </Link>
+              <button
+                type="button"
+                onClick={clearAll}
+                className="border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-3 py-1.5 transition-colors duration-fast ease-mech hover:text-white hover:border-white"
+                data-testid="clear-slip"
+              >
+                CLEAR SLIP
+              </button>
+            </div>
+          )}
         </div>
         {logging && legs.length > 0 && (
           <LogBetDialog
@@ -580,18 +701,24 @@ export default function ParlayPage() {
             defaultStake={stakeAmount}
             modelProbability={combined.modelLegs === combined.activeLegs ? combined.probability : null}
             onClose={() => setLogging(false)}
+            onLogged={(bet) => {
+              setLogged({ bet, slipKey });
+              fetchOpenBets();
+            }}
           />
         )}
 
         {correlated.size > 0 && (
           <p className="font-mono text-label-sm text-ufc-gold mt-4">
-            SAME-FIGHT LEGS MOVE TOGETHER, SO THE PRODUCT OF THEIR PROBABILITIES IS WRONG. KELLY IS OFF FOR THIS SLIP.
+            SAME-FIGHT LEGS MOVE TOGETHER, SO THE PRODUCT OF THEIR PROBABILITIES IS WRONG: THE COMBINED PROBABILITY,
+            EV AND EDGE ARE UNRELIABLE, AND KELLY IS OFF FOR THIS SLIP.
           </p>
         )}
         <p className="font-mono text-label-sm text-ufc-gray-2 mt-3">
           EV AND KELLY USE THE MODEL PROBABILITY OF EACH LEG WHERE THERE IS ONE (AI WIN PROBABILITY OR CLAUDE
           CONFIDENCE), ELSE THE IMPLIED PROBABILITY OF ITS PRICE ({combined.modelLegs}/{combined.activeLegs} LEGS
-          MODELLED). LEGS ARE MULTIPLIED AS INDEPENDENT. NO BET WHEN THE EDGE IS NOT POSITIVE. NOT FINANCIAL ADVICE.
+          MODELLED). LEGS ARE MULTIPLIED AS INDEPENDENT. EDGE IS THAT PROBABILITY MINUS THE IMPLIED PROBABILITY OF THE
+          COMBINED PRICE, VIG NOT REMOVED. NO BET WHEN THE EDGE IS NOT POSITIVE. NOT FINANCIAL ADVICE.
         </p>
       </section>
 
@@ -826,12 +953,35 @@ function couldBecomeStake(text: string): boolean {
   return /^\d*(\.\d{0,2})?$/.test(text.trim().replace(/[$,]/g, ""));
 }
 
-function Metric({ label, sub, children }: { label: string; sub?: string; children: ReactNode }) {
+const UNRELIABLE = "UNRELIABLE (CORRELATED LEGS)";
+
+/** One figure of the stake panel; `muted` greys it out (a figure not to trust). */
+function Metric({
+  label,
+  sub,
+  muted = false,
+  children,
+}: {
+  label: string;
+  sub?: string;
+  muted?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="min-w-0">
       <dt className="font-mono text-label-sm text-ufc-gray-2">{label}</dt>
-      <dd className="font-mono text-mono-data tabular-nums text-white mt-1 break-words">{children}</dd>
-      {sub && <dd className="font-mono text-label-sm text-ufc-gray-2 mt-0.5 break-words">{sub}</dd>}
+      <dd
+        className={`font-mono text-mono-data tabular-nums mt-1 break-words ${
+          muted ? "text-ufc-gray-2" : "text-white"
+        }`}
+      >
+        {children}
+      </dd>
+      {sub && (
+        <dd className={`font-mono text-label-sm mt-0.5 break-words ${muted ? "text-ufc-gold" : "text-ufc-gray-2"}`}>
+          {sub}
+        </dd>
+      )}
     </div>
   );
 }
