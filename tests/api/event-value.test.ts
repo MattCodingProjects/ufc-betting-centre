@@ -19,7 +19,10 @@ interface FightValue {
   fighter_b_fair: number | null;
   fighter_a_edge: number | null;
   fighter_b_edge: number | null;
+  fighter_a_ev: number | null;
+  fighter_b_ev: number | null;
   market_devigged: boolean | null;
+  market_vig_note: string | null;
   ai_pick_id: number | null;
 }
 
@@ -154,6 +157,42 @@ describe("GET /api/events/[eventId] value columns", () => {
     expect(f.fighter_b_edge).toBeNull();
     expect(f.market_devigged).toBe(false);
     expect(f.fighter_a_fair).toBeCloseTo(impliedProb(f.fighter_a_price!), 12);
+  });
+
+  it("never de-vigs a hand-entered price against the book price for the other side (QA bug 1)", async () => {
+    const before = (await getEvent(1)).body.fights.find((x) => x.id === 1)!;
+    expect(before.market_devigged).toBe(true);
+    // Fight 1: Halvorsen (a) -588 at DemoBook, model 0.80. Type +150 for Northcott (b).
+    insertPrice(1, before.fighter_b_id, 2.5, "2099-01-03 00:00:00");
+    const f = (await getEvent(1)).body.fights.find((x) => x.id === 1)!;
+    expect(f.fighter_b_price).toBe(2.5);
+    expect(f.market_devigged).toBe(false);
+    expect(f.market_vig_note).toBe("DIFFERENT SOURCES");
+    expect(f.fighter_a_fair).toBeCloseTo(impliedProb(f.fighter_a_price!), 12);
+    expect(f.fighter_a_ev!).toBeLessThan(0);
+    expect(f.fighter_a_edge!).toBeLessThanOrEqual(0);
+    // Same rule for the side with the typed price.
+    expect(f.fighter_b_fair).toBeCloseTo(0.4, 12);
+  });
+
+  it("never gives a positive edge to a side whose EV is not positive", async () => {
+    let sides = 0;
+    for (const eventId of [1, 2, 3, 4]) {
+      const res = await getEvent(eventId);
+      if (res.status !== 200) continue;
+      for (const f of res.body.fights) {
+        for (const [e, v] of [
+          [f.fighter_a_edge, f.fighter_a_ev],
+          [f.fighter_b_edge, f.fighter_b_ev],
+        ] as const) {
+          if (e === null) continue;
+          sides++;
+          if (v! <= 0) expect(e).toBeLessThanOrEqual(0);
+          if (e > 0) expect(v!).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(sides).toBeGreaterThan(10);
   });
 
   it("still validates the event id", async () => {

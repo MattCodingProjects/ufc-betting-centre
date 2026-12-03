@@ -22,20 +22,30 @@ function html(props: Partial<RowProps>) {
 }
 
 describe("formatEdgeChip", () => {
-  it("shows whole points, truncated so the label agrees with the tone", () => {
+  it("rounds to whole points (QA bug 6: 13.99 is +14, not +13)", () => {
+    expect(formatEdgeChip(0.1399)).toBe("+14");
     expect(formatEdgeChip(0.064)).toBe("+6");
     expect(formatEdgeChip(0.02)).toBe("+2");
-    expect(formatEdgeChip(0.0199)).toBe("+1");
+    expect(formatEdgeChip(0.0199)).toBe("+2");
+    expect(formatEdgeChip(0.0149)).toBe("+1");
     expect(formatEdgeChip(0.004)).toBe("+0.4");
     expect(formatEdgeChip(-0.031)).toBe("-3");
     expect(formatEdgeChip(0)).toBe("0");
   });
 
-  it("is teal from +2, red from -2, gray between", () => {
+  it("is teal from a shown +2, red from a shown -2, gray between", () => {
     expect(edgeChipTone(0.02)).toContain("text-ufc-teal");
-    expect(edgeChipTone(0.019)).toContain("text-ufc-gray-1");
-    expect(edgeChipTone(-0.019)).toContain("text-ufc-gray-1");
+    expect(edgeChipTone(0.0199)).toContain("text-ufc-teal");
+    expect(edgeChipTone(0.0149)).toContain("text-ufc-gray-1");
+    expect(edgeChipTone(-0.0149)).toContain("text-ufc-gray-1");
     expect(edgeChipTone(-0.02)).toContain("text-ufc-red");
+  });
+
+  it("shows the same number as the value panel and TOP VALUE", async () => {
+    const { formatEdge } = await import("@/components/ValuePanel");
+    for (const e of [0.1399, 0.0199, 0.0151, 0.064, 0.004, -0.031]) {
+      expect(formatEdge(e)).toBe(`${formatEdgeChip(e)} PTS`);
+    }
   });
 });
 
@@ -59,6 +69,11 @@ describe("FightRow EDGE chip", () => {
       expect(out).not.toContain("edge-chip");
     });
   }
+
+  it("shows no chip for an edge that is not positive", () => {
+    expect(html({ edge: 0, edgeSide: "a" })).not.toContain("edge-chip");
+    expect(html({ edge: -0.05, edgeSide: "b", variant: "compact" })).not.toContain("edge-chip");
+  });
 
   it("puts the chip on side A's label line in the full row", () => {
     const out = html({ variant: "full", edge: 0.03, edgeSide: "a" });

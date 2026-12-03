@@ -4,20 +4,33 @@ import { describe, expect, it } from "vitest";
 import {
   americanToDecimal,
   assess,
+  capturedAtMs,
   decimalToAmerican,
   devig2,
+  devigBlocker,
   edge,
+  edgePoints,
+  edgeTier,
   ev,
+  formatEdgePoints,
   formatOdds,
+  isValueSpot,
   impliedProb,
   kelly,
   normalizeSelection,
   overround2,
   parseOddsInput,
   stake,
+  type PriceQuote,
 } from "./odds";
 
 const SIZING = { bankroll: 1000, kellyFraction: 0.25, maxStakePct: 0.05 };
+
+const AT = "2026-12-02T22:39:19Z";
+/** A DemoBook price captured at AT, unless overridden. */
+function q(odds: number, over: Partial<PriceQuote> = {}): PriceQuote {
+  return { odds, source: "demo", book: "DemoBook", capturedAt: AT, ...over };
+}
 
 describe("americanToDecimal / decimalToAmerican", () => {
   it("converts the plan's reference prices", () => {
@@ -119,44 +132,89 @@ describe("kelly and stake", () => {
 
 describe("assess", () => {
   it("recommends a capped stake when the model beats the price", () => {
-    const a = assess(0.6, 2.2, SIZING, 1.7)!;
+    const a = assess(0.6, q(2.2), SIZING, q(1.7))!;
     expect(a.devigged).toBe(true);
+    expect(a.vigNote).toBeNull();
     expect(a.pMarket).toBeCloseTo(devig2(2.2, 1.7), 12);
     expect(a.edge).toBeGreaterThan(0);
     expect(a.ev).toBeCloseTo(0.32, 12);
     expect(a.stake).toBe(50);
     expect(a.noBet).toBeNull();
-    expect(assess(0.6, 2.2, { ...SIZING, bankroll: 500 }, 1.7)!.stake).toBe(25);
+    expect(assess(0.6, q(2.2), { ...SIZING, bankroll: 500 }, q(1.7))!.stake).toBe(25);
     // Below the cap the stake is quarter Kelly: 0.25 * (0.55 * 2.0 - 1) / 1 = 0.025.
-    expect(assess(0.55, 2, SIZING, 1.95)!.stake).toBe(25);
+    expect(assess(0.55, q(2), SIZING, q(1.95))!.stake).toBe(25);
   });
 
   it("says NO BET when the edge is not positive", () => {
     // Demo fight 1: model 0.80 vs fair ~0.816.
-    const a = assess(0.8, 1.17, SIZING, 5.19)!;
+    const a = assess(0.8, q(1.17), SIZING, q(5.19))!;
+    expect(a.devigged).toBe(true);
     expect(a.edge).toBeLessThan(0);
     expect(a.stake).toBe(0);
     expect(a.noBet).toBe("NO EDGE");
     expect(assess(0.5, 2, SIZING)!.noBet).toBe("NO EDGE");
   });
 
-  it("says NO BET when there is edge over the fair price but EV is negative", () => {
+  it("measures against the price when the model beats the fair price but not the vig", () => {
     // Fair 0.5 after de-vig, model 0.51, but the price 1.91 pays less than evens.
-    const a = assess(0.51, 1.91, SIZING, 1.91)!;
-    expect(a.edge).toBeGreaterThan(0);
+    const a = assess(0.51, q(1.91), SIZING, q(1.91))!;
     expect(a.ev).toBeLessThan(0);
-    expect(a.noBet).toBe("NEGATIVE EV");
+    expect(a.devigged).toBe(false);
+    expect(a.vigNote).toBe("VIG EXCEEDS MODEL EDGE");
+    expect(a.pMarket).toBeCloseTo(1 / 1.91, 12);
+    expect(a.edge).toBeCloseTo(0.51 - 1 / 1.91, 12);
+    expect(a.edge).toBeLessThanOrEqual(0);
+    expect(a.noBet).toBe("NO EDGE");
     expect(a.stake).toBe(0);
   });
 
   it("does not de-vig prices that sum under 100%", () => {
-    // Manual +175 on one side against a stale +419 on the other.
-    const a = assess(0.2, 5.19, SIZING, 2.75)!;
+    // Two DemoBook prices at the same time that sum under 100%.
+    const a = assess(0.2, q(5.19), SIZING, q(2.75))!;
     expect(a.devigged).toBe(false);
+    expect(a.vigNote).toBe("PRICES SUM UNDER 100%");
     expect(a.pMarket).toBeCloseTo(1 / 5.19, 12);
     expect(a.edge).toBeGreaterThan(0);
     expect(a.noBet).toBeNull();
     expect(a.stake).toBeGreaterThan(0);
+  });
+
+  it("never de-vigs a hand-entered price against a book price (QA bug 1)", () => {
+    // Northcott typed at +150 against Halvorsen's DemoBook -588 (1.17), model 0.80.
+    const northcott = q(2.5, { source: "manual", book: null, capturedAt: "2026-12-03T00:10:00Z" });
+    const halvorsen = assess(0.8, q(1.17), SIZING, northcott)!;
+    expect(halvorsen.devigged).toBe(false);
+    expect(halvorsen.vigNote).toBe("DIFFERENT SOURCES");
+    expect(halvorsen.pMarket).toBeCloseTo(1 / 1.17, 12);
+    expect(halvorsen.ev).toBeLessThan(0);
+    expect(halvorsen.edge).toBeLessThan(0);
+    expect(halvorsen.noBet).toBe("NO EDGE");
+    const n = assess(0.2, northcott, SIZING, q(1.17))!;
+    expect(n.devigged).toBe(false);
+    expect(n.pMarket).toBeCloseTo(0.4, 12);
+  });
+
+  it("de-vigs only the same source and book within an hour", () => {
+    expect(devigBlocker(q(1.9), q(1.9))).toBeNull();
+    expect(devigBlocker(q(1.9), q(1.9, { book: " demobook " }))).toBeNull();
+    expect(devigBlocker(q(1.9), q(1.9, { book: "OtherBook" }))).toBe("DIFFERENT SOURCES");
+    expect(devigBlocker(q(1.9), q(1.9, { source: "betmma" }))).toBe("DIFFERENT SOURCES");
+    expect(devigBlocker(q(1.9, { book: null }), q(1.9))).toBe("DIFFERENT SOURCES");
+    // Two hand-entered prices with no book, ten minutes apart: one market.
+    const m = { source: "manual", book: null };
+    expect(devigBlocker(q(1.9, { ...m, capturedAt: "2026-12-02 22:00:00" }), q(1.9, { ...m, capturedAt: "2026-12-02T22:10:00Z" }))).toBeNull();
+    // Exactly an hour apart is still allowed; a second more is not.
+    expect(devigBlocker(q(1.9), q(1.9, { capturedAt: "2026-12-02T23:39:19Z" }))).toBeNull();
+    expect(devigBlocker(q(1.9), q(1.9, { capturedAt: "2026-12-02T23:39:20Z" }))).toBe("PRICES TOO FAR APART");
+    expect(devigBlocker(q(1.9), q(1.9, { capturedAt: "not a date" }))).toBe("PRICES TOO FAR APART");
+    expect(devigBlocker(q(1.9), null)).toBe("ONE SIDE PRICED");
+    expect(devigBlocker(q(3), q(3))).toBe("PRICES SUM UNDER 100%");
+  });
+
+  it("never de-vigs a bare decimal and notes a missing other side", () => {
+    expect(assess(0.6, 2.2, SIZING, q(1.7))!.vigNote).toBe("DIFFERENT SOURCES");
+    expect(assess(0.6, q(2.2), SIZING, null)!.vigNote).toBe("ONE SIDE PRICED");
+    expect(assess(0.6, q(2.2), SIZING)!.vigNote).toBeNull();
   });
 
   it("says NO BET without a model probability and null without a price", () => {
@@ -166,6 +224,68 @@ describe("assess", () => {
     expect(a.devigged).toBe(false);
     expect(a.pMarket).toBeCloseTo(0.4, 12);
     expect(assess(0.6, null, SIZING)).toBeNull();
+  });
+
+  it("never gives a positive edge or a value spot when EV is not positive", () => {
+    // Sweep models, prices, opposing prices and sources.
+    const opps: (PriceQuote | null | undefined)[] = [undefined, null];
+    for (const o of [1.05, 1.3, 1.6, 1.91, 2.2, 3, 5.19, 12]) {
+      opps.push(q(o), q(o, { source: "manual", book: null }), q(o, { capturedAt: "2026-12-01T00:00:00Z" }));
+    }
+    let checked = 0;
+    for (let p = 0.02; p < 1; p += 0.03) {
+      for (const d of [1.03, 1.17, 1.5, 1.91, 2, 2.5, 3.4, 5.19, 9, 21]) {
+        for (const side of [q(d), q(d, { source: "manual", book: null })]) {
+          for (const opp of opps) {
+            const a = assess(p, side, SIZING, opp)!;
+            if (a.ev! <= 0) {
+              expect(a.edge!).toBeLessThanOrEqual(0);
+              expect(a.noBet).not.toBeNull();
+              expect(isValueSpot(a.edge, a.ev)).toBe(false);
+              expect(edgeTier(a.edge)).not.toBe("positive");
+              checked++;
+            }
+            if (a.edge! > 0) expect(a.ev!).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+});
+
+describe("edge display", () => {
+  it("rounds to whole points, one decimal under a point", () => {
+    expect(formatEdgePoints(0.1399)).toBe("+14");
+    expect(formatEdgePoints(0.064)).toBe("+6");
+    expect(formatEdgePoints(0.0199)).toBe("+2");
+    expect(formatEdgePoints(0.015)).toBe("+2");
+    expect(formatEdgePoints(0.0149)).toBe("+1");
+    expect(formatEdgePoints(0.004)).toBe("+0.4");
+    expect(formatEdgePoints(0.0096)).toBe("+1");
+    expect(formatEdgePoints(-0.031)).toBe("-3");
+    expect(formatEdgePoints(-0.015)).toBe("-2");
+    expect(formatEdgePoints(0)).toBe("0");
+    expect(formatEdgePoints(0.0004)).toBe("0");
+    expect(edgePoints(-0.016)).toBe(-2);
+  });
+
+  it("colours and counts by the shown number", () => {
+    expect(edgeTier(0.0199)).toBe("positive");
+    expect(edgeTier(0.0149)).toBe("neutral");
+    expect(edgeTier(-0.0149)).toBe("neutral");
+    expect(edgeTier(-0.015)).toBe("negative");
+    expect(edgeTier(null)).toBe("none");
+    expect(isValueSpot(0.0199, 0.01)).toBe(true);
+    expect(isValueSpot(0.0199, 0)).toBe(false);
+    expect(isValueSpot(0.0149, 0.05)).toBe(false);
+  });
+
+  it("reads SQLite and ISO capture times as UTC", () => {
+    expect(capturedAtMs("2026-12-02 22:39:19")).toBe(Date.parse(AT));
+    expect(capturedAtMs(AT)).toBe(Date.parse(AT));
+    expect(capturedAtMs("2026-12-02T22:39:19.500Z")).toBe(Date.parse(AT) + 500);
+    expect(capturedAtMs("yesterday")).toBeNaN();
   });
 });
 

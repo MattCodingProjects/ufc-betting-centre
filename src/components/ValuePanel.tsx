@@ -9,9 +9,13 @@ import OddsInput from "@/components/OddsInput";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { useBankroll, type BankrollPrefs } from "@/lib/useBankroll";
+import { addToParlay, type SlipMarketRef } from "@/lib/slipStore";
 import {
   assess,
+  devigBlocker,
+  edgeTier,
   formatAge,
+  formatEdgePoints,
   formatMoney,
   formatOdds,
   formatPct,
@@ -69,17 +73,74 @@ export function sourceLabel(p: OddsPoint): string {
   return p.book ? `${src} · ${p.book.toUpperCase()}` : src;
 }
 
-/** Text colour for an edge in probability points: teal >= +2, red <= -2, gray between. */
+/**
+ * Text colour for an edge, by the number shown (edgePoints in odds.ts):
+ * teal from +2, red from -2, gray between.
+ */
 export function edgeTone(e: number | null): string {
-  if (e === null) return "text-ufc-gray-2";
-  if (e >= 0.02 - 1e-9) return "text-ufc-teal";
-  if (e <= -0.02 + 1e-9) return "text-ufc-red";
+  const tier = edgeTier(e);
+  if (tier === "none") return "text-ufc-gray-2";
+  if (tier === "positive") return "text-ufc-teal";
+  if (tier === "negative") return "text-ufc-red";
   return "text-ufc-gray-1";
 }
 
+/** "+14 PTS", "-2 PTS", "+0.4 PTS": whole points, the app's one edge precision. */
 export function formatEdge(e: number): string {
-  const pts = Math.round(e * 1000) / 10;
-  return `${pts > 0 ? "+" : ""}${pts.toFixed(1)} PTS`;
+  return `${formatEdgePoints(e)} PTS`;
+}
+
+/* ---------- ADD TO PARLAY ---------- */
+
+export const ADD_TO_PARLAY_BUTTON =
+  "border border-ufc-border text-ufc-gray-1 font-mono text-label-sm px-3 py-2 transition-colors duration-fast ease-mech hover:text-white hover:border-white disabled:opacity-50";
+
+/**
+ * ADD TO PARLAY for one pick: adds its leg to the stored parlay slip
+ * (src/lib/slipStore.ts) and confirms in a status region with a link to
+ * /parlay. `subject` names the pick for screen readers.
+ */
+export function AddToParlay({
+  pick,
+  subject,
+  className = "",
+}: {
+  pick: SlipMarketRef;
+  subject: string;
+  className?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  async function handleClick() {
+    setBusy(true);
+    setResult(null);
+    const outcome = await addToParlay(pick);
+    setBusy(false);
+    setResult({ ok: outcome.ok, message: outcome.message });
+  }
+
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <button type="button" onClick={handleClick} disabled={busy} className={ADD_TO_PARLAY_BUTTON}>
+        {busy ? "ADDING" : "ADD TO PARLAY"}
+        <span className="sr-only"> {subject}</span>
+      </button>
+      <p role="status" className="font-mono text-label-sm mt-1 break-words empty:mt-0">
+        {result && (
+          <>
+            <span className={result.ok ? "text-ufc-teal" : "text-ufc-red"}>{result.message}</span>{" "}
+            <Link
+              href="/parlay"
+              className="text-ufc-gold underline underline-offset-2 transition-colors duration-fast ease-mech hover:text-white"
+            >
+              VIEW SLIP
+            </Link>
+          </>
+        )}
+      </p>
+    </div>
+  );
 }
 
 /* ---------- panel ---------- */
@@ -186,9 +247,14 @@ function ValueGrid({
   settled: boolean;
 }) {
   const lines = sides.map((s) => odds.moneyline[String(s.id)] ?? null);
-  const currents = lines.map((l) => l?.current?.odds ?? null);
+  const currents = lines.map((l) => l?.current ?? null);
   const bothPriced = currents[0] !== null && currents[1] !== null;
-  const margin = bothPriced ? overround2(currents[0] as number, currents[1] as number) : null;
+  const blocker = bothPriced ? devigBlocker(currents[0] as OddsPoint, currents[1]) : null;
+  const margin = bothPriced ? overround2(currents[0]!.odds, currents[1]!.odds) : null;
+  // Sides whose model beats the fair price but not the vig (see assess()).
+  const vigEaten = sides.filter(
+    (side, i) => assess(side.modelProb, currents[i], settings, currents[1 - i])?.vigNote === "VIG EXCEEDS MODEL EDGE"
+  );
 
   return (
     <div>
@@ -209,14 +275,32 @@ function ValueGrid({
         ))}
       </div>
       {margin !== null && (
-        <p className="font-mono text-label-sm text-ufc-gray-2 mt-2">
-          {margin >= 0
-            ? `BOOK MARGIN ${formatPct(margin)} REMOVED PROPORTIONALLY.`
-            : `PRICES SUM UNDER 100% (MARGIN ${formatPct(margin)}), SO VIG IS NOT REMOVED: SIDES MAY COME FROM DIFFERENT BOOKS OR TIMES.`}
-        </p>
+        <p className="font-mono text-label-sm text-ufc-gray-2 mt-2">{marketNote(blocker, margin)}</p>
       )}
+      {vigEaten.map((side) => (
+        <p key={side.id} className="font-mono text-label-sm text-ufc-gray-2 mt-1">
+          {side.name.toUpperCase()}: THE MODEL BEATS THE FAIR PRICE BUT NOT THE VIG (EV IS NOT POSITIVE), SO THE EDGE
+          IS MEASURED AGAINST THE PRICE WITH VIG.
+        </p>
+      ))}
     </div>
   );
+}
+
+/** Footer line on how the two moneyline prices were combined. */
+function marketNote(blocker: ReturnType<typeof devigBlocker>, margin: number): string {
+  switch (blocker) {
+    case null:
+      return `BOOK MARGIN ${formatPct(margin)} REMOVED PROPORTIONALLY (BOTH PRICES FROM ONE BOOK, WITHIN AN HOUR).`;
+    case "DIFFERENT SOURCES":
+      return "VIG NOT REMOVED: THE TWO PRICES COME FROM DIFFERENT SOURCES OR BOOKS. A PRICE YOU ENTER IS NEVER DE-VIGGED AGAINST ANOTHER BOOK'S PRICE.";
+    case "PRICES TOO FAR APART":
+      return "VIG NOT REMOVED: THE TWO PRICES WERE CAPTURED MORE THAN AN HOUR APART.";
+    case "PRICES SUM UNDER 100%":
+      return `PRICES SUM UNDER 100% (MARGIN ${formatPct(margin)}), SO VIG IS NOT REMOVED.`;
+    default:
+      return "VIG NOT REMOVED.";
+  }
 }
 
 function Metric({ label, children, sub }: { label: string; children: React.ReactNode; sub?: React.ReactNode }) {
@@ -260,7 +344,7 @@ function SideCard({
   side: ValueSide;
   matchup: string;
   line: OddsLine | null;
-  opposing: number | null;
+  opposing: OddsPoint | null;
   settings: BankrollPrefs;
   onChanged: () => void;
   now: number;
@@ -273,7 +357,7 @@ function SideCard({
   const current = line?.current ?? null;
   const open = line?.open ?? null;
   const fmt = (d: number) => formatOdds(d, settings.oddsFormat);
-  const a = assess(side.modelProb, current?.odds ?? null, settings, opposing);
+  const a = assess(side.modelProb, current, settings, opposing);
   const stakePctOfBankroll = a && !a.noBet ? a.stake / settings.bankroll : null;
 
   async function handleRemove() {
@@ -354,15 +438,22 @@ function SideCard({
 
       {!settled && (
         <div className="mt-4">
-          <button
-            type="button"
-            onClick={() => setLogging(true)}
-            className={`${LOG_BET_BUTTON} mb-3`}
-            data-testid={`log-bet-${side.id}`}
-          >
-            LOG BET
-            <span className="sr-only"> on {side.name} to win</span>
-          </button>
+          <div className="flex flex-wrap items-start gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => setLogging(true)}
+              className={LOG_BET_BUTTON}
+              data-testid={`log-bet-${side.id}`}
+            >
+              LOG BET
+              <span className="sr-only"> on {side.name} to win</span>
+            </button>
+            <AddToParlay
+              pick={{ fightId, marketId: `ml-${side.id}`, label: `${side.name} to win` }}
+              subject={`${side.name} to win`}
+              className="flex-1 basis-40"
+            />
+          </div>
           {logging && (
             <LogBetDialog
               legs={[

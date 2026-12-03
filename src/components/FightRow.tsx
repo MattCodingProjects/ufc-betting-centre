@@ -1,5 +1,6 @@
 import Link from "next/link";
 import FighterPhoto from "@/components/FighterPhoto";
+import { edgeTier, formatEdgePoints } from "@/lib/odds";
 
 interface Props {
   id: number;
@@ -31,25 +32,28 @@ interface Props {
   /**
    * Model edge (fraction, 0.06 is +6 points) of the best positive side and
    * which side it is on, for upcoming fights. Without it, or for a fight with
-   * a result, no EDGE chip is shown.
+   * a result, no EDGE chip is shown; nor for an edge that is not positive
+   * (the event API never gives a positive edge to a side whose EV is not
+   * positive, see assess() in src/lib/odds.ts).
    */
   edge?: number | null;
   edgeSide?: "a" | "b" | null;
 }
 
-/** Edge in whole points, truncated toward zero so the label never crosses the 2-point tone threshold; under 1 point keeps one decimal. */
+/**
+ * Edge in whole points, rounded (one decimal under 1 point): the app's one
+ * edge precision (formatEdgePoints in src/lib/odds.ts), so the chip, TOP
+ * VALUE and the value panel show the same number.
+ */
 export function formatEdgeChip(edge: number): string {
-  const pts = edge * 100;
-  const abs = Math.abs(pts) + 1e-7;
-  const text = abs < 1 ? (Math.trunc(abs * 10) / 10).toFixed(1) : String(Math.trunc(abs));
-  if (text === "0.0") return "0";
-  return `${pts < 0 ? "-" : "+"}${text}`;
+  return formatEdgePoints(edge);
 }
 
-/** Chip colours: teal at +2 points or more, red at -2 or less, gray between. */
+/** Chip colours by the number shown: teal at +2 or more, red at -2 or less, gray between. */
 export function edgeChipTone(edge: number): string {
-  if (edge >= 0.02 - 1e-9) return "text-ufc-teal border-ufc-teal";
-  if (edge <= -0.02 + 1e-9) return "text-ufc-red border-ufc-red";
+  const tier = edgeTier(edge);
+  if (tier === "positive") return "text-ufc-teal border-ufc-teal";
+  if (tier === "negative") return "text-ufc-red border-ufc-red";
   return "text-ufc-gray-1 border-ufc-border";
 }
 
@@ -175,7 +179,7 @@ export default function FightRow({
   const bWon = winnerSide === "b";
   const aLost = bWon;
   const bLost = aWon;
-  const edgeOn = !hasResult && edge !== null && Number.isFinite(edge) ? edgeSide : null;
+  const edgeOn = !hasResult && edge !== null && Number.isFinite(edge) && edge > 0 ? edgeSide : null;
   const edgeName = edgeOn === "a" ? fighterAName : fighterBName;
 
   if (variant === "compact") {

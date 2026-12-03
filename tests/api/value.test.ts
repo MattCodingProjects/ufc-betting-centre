@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { setupSeededDb } from "../helpers/db";
 import { callRoute } from "../helpers/route";
-import { assess } from "@/lib/odds";
+import { assess, edgeTier, isValueSpot } from "@/lib/odds";
 import type { ValueResponse } from "@/app/api/value/route";
 
 const dbFile = setupSeededDb();
@@ -30,7 +30,7 @@ describe("GET /api/value validation", () => {
     expect(res.body.total).toBeGreaterThan(5);
   });
 
-  it.each(["0", "-1", "51", "abc", "1.5", "5x"])("rejects limit=%s", async (limit) => {
+  it.each(["0", "-1", "501", "abc", "1.5", "5x"])("rejects limit=%s", async (limit) => {
     const res = await getValue(`?limit=${encodeURIComponent(limit)}`);
     expect(res.status).toBe(400);
     expect((res.body as unknown as { error: string }).error).toMatch(/limit/);
@@ -40,6 +40,9 @@ describe("GET /api/value validation", () => {
     expect((await getValue("?limit=1")).body.spots.length).toBe(1);
     const res = await getValue("?limit=50");
     expect(res.body.spots.length).toBe(Math.min(50, res.body.total));
+    const all = await getValue("?limit=500");
+    expect(all.status).toBe(200);
+    expect(all.body.spots.length).toBe(all.body.total);
   });
 });
 
@@ -54,14 +57,17 @@ describe("GET /api/value ranking", () => {
     }
     for (const s of body.spots) {
       expect(s.ev).toBeGreaterThan(0);
-      const a = assess(s.modelProb, s.price, { bankroll: 0, kellyFraction: 0, maxStakePct: 0 }, s.opposingPrice);
+      const quote = { odds: s.price, source: s.source, book: s.book, capturedAt: s.capturedAt };
+      const opposing = s.selection.startsWith("ml:") ? s.opposing : undefined;
+      const a = assess(s.modelProb, quote, { bankroll: 0, kellyFraction: 0, maxStakePct: 0 }, opposing);
       expect(a).not.toBeNull();
       expect(s.fairProb).toBeCloseTo(a!.pMarket, 12);
       expect(s.devigged).toBe(a!.devigged);
       expect(s.edge).toBeCloseTo(a!.edge!, 12);
       expect(s.ev).toBeCloseTo(a!.ev!, 12);
       expect(s.evPer100).toBeCloseTo(a!.ev! * 100, 2);
-      if (s.kind === "bet") {
+      expect(s.opposingPrice).toBe(s.opposing?.odds ?? null);
+      if (s.kind === "bet" && !s.selection.startsWith("ml:")) {
         expect(s.opposingPrice).toBeNull();
         expect(s.devigged).toBe(false);
         expect(s.selection.startsWith("bet:")).toBe(true);
@@ -86,13 +92,46 @@ describe("GET /api/value ranking", () => {
     expect(Object.keys(body.eventCounts).sort()).toEqual(["1", "2", "3"]);
   });
 
-  it("counts value spots per event at an edge of 2 points or more", async () => {
-    const { body } = await getValue("?limit=50");
+  it("counts positive-EV spots whose edge shows as +2 points or more", async () => {
+    const { body } = await getValue("?limit=500");
+    expect(body.spots.length).toBe(body.total);
     expect(body.eventCounts["1"]).toBeGreaterThan(0);
-    // Every ranked spot on event 1 with edge >= 2 points is counted, so the
-    // count is at least that many (negative-EV spots with an edge count too).
-    const ranked = body.spots.filter((s) => s.eventId === 1 && s.edge >= 0.02).length;
-    expect(body.eventCounts["1"]).toBeGreaterThanOrEqual(ranked);
+    // Value spots have positive EV, so every one of them is in the full list.
+    for (const id of Object.keys(body.eventCounts)) {
+      const counted = body.spots.filter((s) => String(s.eventId) === id && isValueSpot(s.edge, s.ev)).length;
+      expect(body.eventCounts[id]).toBe(counted);
+    }
+    for (const s of body.spots) {
+      if (edgeTier(s.edge) === "positive") expect(isValueSpot(s.edge, s.ev)).toBe(true);
+    }
+  });
+
+  it("never counts or lists a side with EV not positive, whatever prices are typed (QA bug 1)", async () => {
+    const before = await getValue("?limit=500");
+    const fight = writeDb((db) =>
+      db.prepare("SELECT id, fighter_a_id, fighter_b_id FROM fights WHERE id = 1").get()
+    ) as { id: number; fighter_a_id: number; fighter_b_id: number };
+    // Northcott (b) typed at +150 against Halvorsen's DemoBook -588.
+    const { POST, DELETE } = await import("@/app/api/odds/route");
+    const posted = await callRoute<{ id: number }>(POST, "/api/odds", {}, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fightId: 1, market: "moneyline", fighterId: fight.fighter_b_id, odds: "+150" }),
+    });
+    expect(posted.status).toBe(201);
+    try {
+      const after = await getValue("?limit=500");
+      const halvorsen = after.body.spots.find((s) => s.fightId === 1 && s.selection === `ml:${fight.fighter_a_id}`);
+      expect(halvorsen).toBeUndefined();
+      expect(after.body.eventCounts["1"]).toBeLessThanOrEqual(before.body.eventCounts["1"]);
+      for (const s of after.body.spots) {
+        expect(s.ev).toBeGreaterThan(0);
+        if (s.fightId === 1 && s.kind === "moneyline") expect(s.devigged).toBe(false);
+      }
+    } finally {
+      const removed = await callRoute(DELETE, `/api/odds?id=${posted.body.id}`, {}, { method: "DELETE" });
+      expect(removed.status).toBe(200);
+    }
   });
 
   it("counts a fighter's moneyline once, keeping the de-vigged ml spot over a recommended moneyline bet", async () => {
@@ -184,7 +223,9 @@ describe("GET /api/value ranking", () => {
     });
     try {
       const after = await getValue("?limit=50");
-      expect(after.body.spots.some((s) => s.selection === ml.selection && s.fightId === ml.fightId)).toBe(false);
+      expect(
+        after.body.spots.some((s) => s.kind === "moneyline" && s.selection === ml.selection && s.fightId === ml.fightId)
+      ).toBe(false);
     } finally {
       writeDb((db) => {
         for (const row of saved) {
@@ -229,5 +270,78 @@ describe("GET /api/value ranking", () => {
     expect(after.body.spots[0].source).toBe("manual");
     expect(after.body.spots[1].selection).toBe(top.selection);
     expect(after.body.spots[1].fightId).toBe(top.fightId);
+  });
+
+  it("prices a recommended 'X to win' from X's moneyline when the AI has no probability for X", async () => {
+    // Find a recommended "X to win" bet on a current fight whose ml:X is priced.
+    const row = writeDb((db) =>
+      db
+        .prepare(
+          `SELECT rb.fight_id, rb.pick, rb.confidence, f.fighter_a_id, f.fighter_b_id,
+                  CASE WHEN rb.pick = fa.name || ' to win' THEN f.fighter_a_id ELSE f.fighter_b_id END AS fighter_id
+           FROM recommended_bets rb JOIN fights f ON f.id = rb.fight_id
+           JOIN fighters fa ON fa.id = f.fighter_a_id JOIN fighters fb ON fb.id = f.fighter_b_id
+           WHERE rb.pick IN (fa.name || ' to win', fb.name || ' to win') AND f.event_id = 1
+           ORDER BY rb.fight_id LIMIT 1`
+        )
+        .get()
+    ) as { fight_id: number; pick: string; confidence: number; fighter_a_id: number; fighter_b_id: number; fighter_id: number };
+    expect(row).toBeTruthy();
+    const otherId = row.fighter_id === row.fighter_a_id ? row.fighter_b_id : row.fighter_a_id;
+    // A long price on X (same book and time as the other side) so EV is positive.
+    const other = writeDb((db) =>
+      db
+        .prepare(
+          `SELECT odds_decimal, book, captured_at FROM odds_snapshots WHERE fight_id = ? AND selection = ?
+           ORDER BY captured_at DESC, id DESC LIMIT 1`
+        )
+        .get(row.fight_id, `ml:${otherId}`)
+    ) as { odds_decimal: number; book: string; captured_at: string };
+    const saved = writeDb((db) => {
+      const preds = db
+        .prepare("SELECT * FROM predictions WHERE fight_id = ? AND source_type = 'ai' AND picked_fighter_id = ?")
+        .all(row.fight_id, row.fighter_id) as Record<string, unknown>[];
+      db.prepare("DELETE FROM predictions WHERE fight_id = ? AND source_type = 'ai' AND picked_fighter_id = ?").run(
+        row.fight_id,
+        row.fighter_id
+      );
+      const id = db
+        .prepare(
+          `INSERT INTO odds_snapshots (fight_id, market, selection, fighter_id, label, odds_decimal, source, book, captured_at)
+           VALUES (?, 'moneyline', ?, ?, 'test', 50, 'demo', ?, ?)`
+        )
+        .run(row.fight_id, `ml:${row.fighter_id}`, row.fighter_id, other.book, other.captured_at).lastInsertRowid;
+      return { preds, id: Number(id) };
+    });
+    try {
+      const { body } = await getValue("?limit=500");
+      const spot = body.spots.find((s) => s.fightId === row.fight_id && s.selection === `ml:${row.fighter_id}`)!;
+      expect(spot).toBeTruthy();
+      expect(spot.kind).toBe("bet");
+      expect(spot.label).toBe(row.pick);
+      expect(spot.modelProb).toBe(row.confidence);
+      expect(spot.price).toBe(50);
+      expect(spot.opposingPrice).toBe(other.odds_decimal);
+      const a = assess(
+        row.confidence,
+        { odds: 50, source: "demo", book: other.book, capturedAt: other.captured_at },
+        { bankroll: 0, kellyFraction: 0, maxStakePct: 0 },
+        { odds: other.odds_decimal, source: "demo", book: other.book, capturedAt: other.captured_at }
+      )!;
+      expect(spot.fairProb).toBeCloseTo(a.pMarket, 12);
+      expect(spot.devigged).toBe(a.devigged);
+      // No second spot for the same bet under its own bet: selection.
+      expect(body.spots.filter((s) => s.fightId === row.fight_id && s.label === row.pick)).toHaveLength(1);
+    } finally {
+      writeDb((db) => {
+        db.prepare("DELETE FROM odds_snapshots WHERE id = ?").run(saved.id);
+        for (const r of saved.preds) {
+          const cols = Object.keys(r);
+          db.prepare(`INSERT INTO predictions (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(
+            ...cols.map((c) => r[c])
+          );
+        }
+      });
+    }
   });
 });

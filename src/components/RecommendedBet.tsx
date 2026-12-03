@@ -3,14 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import LogBetDialog, { LOG_BET_BUTTON } from "@/components/LogBetDialog";
 import OddsInput from "@/components/OddsInput";
-import { edgeTone, formatEdge, saveOdds, sourceLabel, StakeValue } from "@/components/ValuePanel";
+import { AddToParlay, edgeTone, formatEdge, saveOdds, sourceLabel, StakeValue } from "@/components/ValuePanel";
 import { useBankroll } from "@/lib/useBankroll";
+import { parsePick } from "@/lib/parlay";
 import {
   assess,
   formatAge,
   formatOdds,
   formatSignedMoney,
   normalizeSelection,
+  type Assessment,
+  type OddsLine,
   type OddsMarket,
   type OddsResponse,
 } from "@/lib/odds";
@@ -46,6 +49,83 @@ const BET_MARKETS: Record<string, OddsMarket> = {
   rounds: "rounds",
   parlay: "other",
 };
+
+/**
+ * How a recommended bet is priced on its card.
+ *
+ * A plain moneyline pick ("X to win") is X's moneyline: it is priced from
+ * X's `ml:` line and weighed against the other side exactly as the value
+ * panel does (de-vigged when assess() allows it), so the card and the value
+ * panel show the same fair probability and edge definition. Only when X's
+ * moneyline has no price does the card fall back to the bet's own line (vig
+ * not removed). Every other pick is weighed against its own price's implied
+ * probability (EDGE VS IMPLIED).
+ */
+export interface BetPricing {
+  /** The line the card shows and logs, or null when it has no price. */
+  line: OddsLine | null;
+  /** Odds selection key the card logs and saves to. */
+  selection: string;
+  market: OddsMarket;
+  /** Fighter whose moneyline this is, for a moneyline pick. */
+  fighterId: number | null;
+  a: Assessment | null;
+  /** True when the edge is against the moneyline market (de-vigged when allowed), false when against the implied price. */
+  moneyline: boolean;
+}
+
+export function priceBet(
+  bet: Pick<Bet, "bet_type" | "pick" | "confidence">,
+  odds: OddsResponse,
+  sizing: Parameters<typeof assess>[2]
+): BetPricing {
+  const ownSelection = normalizeSelection(bet.pick);
+  const own = odds.bets[ownSelection] ?? null;
+  const market = BET_MARKETS[bet.bet_type] ?? "other";
+  const sides = Object.values(odds.moneyline).filter((l) => l.fighterId !== null);
+  const pick =
+    sides.length === 2
+      ? parsePick(
+          { label: bet.pick },
+          {
+            fighterAId: sides[0].fighterId as number,
+            fighterAName: sides[0].label,
+            fighterBId: sides[1].fighterId as number,
+            fighterBName: sides[1].label,
+          }
+        )
+      : null;
+  if (pick?.kind === "moneyline") {
+    const ml = odds.moneyline[String(pick.fighterId)] ?? null;
+    const other = sides.find((l) => l.fighterId !== pick.fighterId) ?? null;
+    if (ml?.current || !own?.current) {
+      return {
+        line: ml,
+        selection: `ml:${pick.fighterId}`,
+        market: "moneyline",
+        fighterId: pick.fighterId,
+        a: assess(bet.confidence, ml?.current ?? null, sizing, other?.current ?? null),
+        moneyline: true,
+      };
+    }
+    return {
+      line: own,
+      selection: ownSelection,
+      market: "moneyline",
+      fighterId: pick.fighterId,
+      a: assess(bet.confidence, own.current, sizing, null),
+      moneyline: true,
+    };
+  }
+  return {
+    line: own,
+    selection: ownSelection,
+    market,
+    fighterId: null,
+    a: assess(bet.confidence, own?.current ?? null, sizing),
+    moneyline: false,
+  };
+}
 
 export default function RecommendedBet({ bets, fightId, odds, onOddsChanged, now, settled }: Props) {
   if (bets.length === 0) {
@@ -96,10 +176,9 @@ function BetCard({
   const [logging, setLogging] = useState(false);
   const priceTriggerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  const selection = normalizeSelection(bet.pick);
-  const line = odds?.bets[selection] ?? null;
-  const current = line?.current ?? null;
-  const a = assess(bet.confidence, current?.odds ?? null, settings);
+  const pricing = odds ? priceBet(bet, odds, settings) : null;
+  const current = pricing?.line?.current ?? null;
+  const a = pricing?.a ?? null;
 
   // The ADD / UPDATE PRICE button is replaced by the entry form; once the form
   // closes (CANCEL, Escape or a save), focus goes back to the button.
@@ -147,7 +226,9 @@ function BetCard({
                     </dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-label-sm text-ufc-gray-2">EDGE</dt>
+                    <dt className="text-label-sm text-ufc-gray-2 break-words">
+                      {pricing?.moneyline ? "EDGE" : "EDGE VS IMPLIED"}
+                    </dt>
                     <dd className={`text-mono-data tabular-nums font-bold mt-1 ${edgeTone(a.edge)}`}>
                       {a.edge !== null ? formatEdge(a.edge) : "N/A"}
                     </dd>
@@ -160,7 +241,8 @@ function BetCard({
                   </div>
                 </dl>
                 <p className="font-mono text-label-sm text-ufc-gray-2 mt-2 break-words">
-                  {sourceLabel(current)} · {formatAge(current.capturedAt, now)} · VIG NOT REMOVED
+                  {sourceLabel(current)} · {formatAge(current.capturedAt, now)}
+                  {pricing?.moneyline ? " · MONEYLINE" : ""} · {a.devigged ? "VIG REMOVED" : "VIG NOT REMOVED"}
                   {a.ev !== null ? ` · EV ${formatSignedMoney(a.ev * 100)} PER $100` : ""}
                 </p>
               </>
@@ -184,13 +266,18 @@ function BetCard({
                     subject={bet.pick}
                     autoFocus
                     onSubmit={async (decimal) => {
-                      const err = await saveOdds({
-                        fightId,
-                        market: BET_MARKETS[bet.bet_type] ?? "other",
-                        selection: bet.pick,
-                        label: bet.pick,
-                        odds: decimal,
-                      });
+                      // A moneyline pick's price is X's moneyline price (the value panel's line).
+                      const err = await saveOdds(
+                        pricing?.fighterId != null
+                          ? { fightId, market: "moneyline", fighterId: pricing.fighterId, odds: decimal }
+                          : {
+                              fightId,
+                              market: BET_MARKETS[bet.bet_type] ?? "other",
+                              selection: bet.pick,
+                              label: bet.pick,
+                              odds: decimal,
+                            }
+                      );
                       if (!err) {
                         stopEntering();
                         onOddsChanged();
@@ -221,6 +308,11 @@ function BetCard({
                     LOG BET
                     <span className="sr-only"> on {bet.pick}</span>
                   </button>
+                  <AddToParlay
+                    pick={{ fightId, marketId: `rec-${bet.id}`, label: bet.pick }}
+                    subject={bet.pick}
+                    className="basis-full"
+                  />
                 </div>
               ))}
             {logging && (
@@ -228,8 +320,8 @@ function BetCard({
                 legs={[
                   {
                     fightId,
-                    selection: bet.pick,
-                    market: BET_MARKETS[bet.bet_type] ?? "other",
+                    selection: pricing?.selection.startsWith("ml:") ? pricing.selection : bet.pick,
+                    market: pricing?.market ?? BET_MARKETS[bet.bet_type] ?? "other",
                     label: bet.pick,
                     odds: current?.odds ?? null,
                   },

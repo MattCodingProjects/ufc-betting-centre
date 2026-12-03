@@ -158,6 +158,73 @@ export interface BetSizing {
   maxStakePct: number;
 }
 
+/**
+ * A recorded price with where and when it was taken. OddsPoint (GET
+ * /api/odds) has this shape, so a line's `current` point can be passed as is.
+ */
+export interface PriceQuote {
+  /** Decimal price. */
+  odds: number;
+  source: string;
+  book: string | null;
+  /** ISO 8601 UTC, or SQLite datetime text ("YYYY-MM-DD HH:MM:SS", UTC). */
+  capturedAt: string;
+}
+
+/**
+ * Longest gap between the capture times of the two sides of a moneyline for
+ * their prices to be de-vigged together: one hour. A scraper run records
+ * both sides at the same moment; prices further apart are not one market.
+ */
+export const DEVIG_MAX_GAP_MS = 60 * 60 * 1000;
+
+/**
+ * Why the market probability of a side is its raw implied probability (vig
+ * included) rather than a de-vigged fair probability:
+ *
+ * - ONE SIDE PRICED: the other side has no price.
+ * - DIFFERENT SOURCES: the two prices come from different sources or books
+ *   (a price you typed is never de-vigged against a scraped one).
+ * - PRICES TOO FAR APART: captured more than DEVIG_MAX_GAP_MS apart.
+ * - PRICES SUM UNDER 100%: no margin to remove, so not one coherent market.
+ * - VIG EXCEEDS MODEL EDGE: the model beats the de-vigged price but not the
+ *   price itself (EV is not positive), so the edge is shown against the
+ *   price with vig and is not positive.
+ */
+export type VigNote =
+  | "ONE SIDE PRICED"
+  | "DIFFERENT SOURCES"
+  | "PRICES TOO FAR APART"
+  | "PRICES SUM UNDER 100%"
+  | "VIG EXCEEDS MODEL EDGE";
+
+/** Epoch ms of an ISO 8601 or SQLite UTC datetime text, NaN when unreadable. */
+export function capturedAtMs(text: string): number {
+  if (typeof text !== "string") return NaN;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/.exec(text.trim());
+  if (!m) return NaN;
+  return Date.parse(`${m[1]}T${m[2]}${m[3] ?? "Z"}`);
+}
+
+function sameBook(a: string | null, b: string | null): boolean {
+  const norm = (x: string | null) => (x ?? "").trim().toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/**
+ * Null when two moneyline prices can be de-vigged together, else the reason
+ * they cannot: both from the same source and book, captured within
+ * DEVIG_MAX_GAP_MS of each other, with a margin of zero or more.
+ */
+export function devigBlocker(side: PriceQuote, opposing: PriceQuote | null | undefined): VigNote | null {
+  if (!opposing || !Number.isFinite(opposing.odds) || opposing.odds <= 1) return "ONE SIDE PRICED";
+  if (side.source !== opposing.source || !sameBook(side.book, opposing.book)) return "DIFFERENT SOURCES";
+  const gap = Math.abs(capturedAtMs(side.capturedAt) - capturedAtMs(opposing.capturedAt));
+  if (!(gap <= DEVIG_MAX_GAP_MS)) return "PRICES TOO FAR APART";
+  if (overround2(side.odds, opposing.odds) < 0) return "PRICES SUM UNDER 100%";
+  return null;
+}
+
 export type NoBetReason = "NO MODEL PROBABILITY" | "NO PRICE" | "NO EDGE" | "NEGATIVE EV" | "STAKE TOO SMALL";
 
 export interface Assessment {
@@ -165,6 +232,12 @@ export interface Assessment {
   pMarket: number;
   /** True when pMarket is de-vigged from both sides, false when it is the raw implied probability. */
   devigged: boolean;
+  /**
+   * Why the vig was not removed, when an opposing side was considered;
+   * null when de-vigged or when the market has one side (a prop).
+   */
+  vigNote: VigNote | null;
+  /** Model minus market probability. Never positive when EV is not positive. */
   edge: number | null;
   ev: number | null;
   kellyFull: number;
@@ -176,38 +249,104 @@ export interface Assessment {
  * Value assessment of one side at one price. A stake is recommended only
  * when the model probability is known, the edge is positive, EV is
  * positive and the capped fractional Kelly stake is at least one cent.
- * `opposingDecimal`, when given, is used to de-vig the market (only when
- * the two prices carry a non-negative margin).
+ *
+ * The market is de-vigged against `opposing` (the other moneyline side)
+ * only when devigBlocker() allows it: same source and book, captured within
+ * an hour, non-negative margin. `price` may be a bare decimal (a prop with
+ * no other side, or a parlay), which is never de-vigged.
+ *
+ * Invariant: a side whose EV is not positive never gets a positive edge.
+ * When the de-vigged edge is positive but EV is not (the model beats the
+ * fair price but not the vig), the market falls back to the implied
+ * probability (vigNote VIG EXCEEDS MODEL EDGE), so edge = model - 1/price,
+ * which is not positive exactly when EV is not.
  */
 export function assess(
   pModel: number | null | undefined,
-  decimal: number | null | undefined,
+  price: number | PriceQuote | null | undefined,
   sizing: BetSizing,
-  opposingDecimal?: number | null
+  opposing?: PriceQuote | null
 ): Assessment | null {
+  const quote = typeof price === "number" || price == null ? null : price;
+  const decimal = typeof price === "number" ? price : (price?.odds ?? null);
   if (decimal == null || !Number.isFinite(decimal) || decimal <= 1) return null;
-  // De-vig only a coherent market. Prices summing under 100% (sides taken
-  // from different books or times) would inflate both fair probabilities.
-  const devigged =
-    opposingDecimal != null &&
-    Number.isFinite(opposingDecimal) &&
-    opposingDecimal > 1 &&
-    overround2(decimal, opposingDecimal) >= 0;
-  const pMarket = devigged ? devig2(decimal, opposingDecimal as number) : impliedProb(decimal);
+
+  let vigNote: VigNote | null = null;
+  if (opposing !== undefined && opposing !== null) {
+    vigNote = quote ? devigBlocker(quote, opposing) : "DIFFERENT SOURCES";
+  } else if (opposing === null) {
+    vigNote = "ONE SIDE PRICED";
+  }
+  let devigged = opposing != null && vigNote === null;
+  const implied = impliedProb(decimal);
+  let pMarket = devigged ? devig2(decimal, (opposing as PriceQuote).odds) : implied;
 
   if (pModel == null || !Number.isFinite(pModel)) {
-    return { pMarket, devigged, edge: null, ev: null, kellyFull: 0, stake: 0, noBet: "NO MODEL PROBABILITY" };
+    return { pMarket, devigged, vigNote, edge: null, ev: null, kellyFull: 0, stake: 0, noBet: "NO MODEL PROBABILITY" };
   }
 
-  const e = edge(pModel, pMarket);
   const evValue = ev(pModel, decimal);
+  let e = edge(pModel, pMarket);
+  if (e > 0 && evValue <= 0 && devigged) {
+    devigged = false;
+    vigNote = "VIG EXCEEDS MODEL EDGE";
+    pMarket = implied;
+    e = edge(pModel, pMarket);
+  }
+  // Float slack: model exactly at the price (EV 0) is no edge.
+  if (evValue <= 0 && e > 0) e = 0;
   const k = kelly(pModel, decimal);
   const s = stake(sizing.bankroll, k, sizing.kellyFraction, sizing.maxStakePct);
   let noBet: NoBetReason | null = null;
   if (e <= 0) noBet = "NO EDGE";
   else if (evValue <= 0) noBet = "NEGATIVE EV";
   else if (s < 0.01) noBet = "STAKE TOO SMALL";
-  return { pMarket, devigged, edge: e, ev: evValue, kellyFull: k, stake: noBet ? 0 : s, noBet };
+  return { pMarket, devigged, vigNote, edge: e, ev: evValue, kellyFull: k, stake: noBet ? 0 : s, noBet };
+}
+
+/* Edge display: one precision everywhere. */
+
+/** Edge, in points, from which a spot is value (teal) and below whose negative it is red. */
+export const VALUE_EDGE_POINTS = 2;
+
+/**
+ * An edge in display points: whole points rounded half away from zero, or
+ * one decimal under 1 point (so +0.4 is not shown as 0). Every edge in the
+ * app (value panel, recommended bets, EDGE chips, TOP VALUE, /value) is
+ * shown at this precision, and its colour and the value spot count follow
+ * the shown number: 0.0199 is +2, teal and a value spot (when EV is positive).
+ */
+export function edgePoints(edge: number): number {
+  if (!Number.isFinite(edge)) return NaN;
+  // Round to 1e-6 points first so 0.015 (1.4999999...) counts as 1.5.
+  const pts = Math.round(edge * 100 * 1e6) / 1e6;
+  const abs = Math.abs(pts);
+  const shown = abs < 1 ? Math.round(abs * 10) / 10 : Math.round(abs);
+  // Under 1 point rounding can reach 1.0: show it as the whole point.
+  return shown === 0 ? 0 : Math.sign(pts) * shown;
+}
+
+/** "+14", "-2", "+0.4", "0". */
+export function formatEdgePoints(edge: number): string {
+  const p = edgePoints(edge);
+  if (!Number.isFinite(p)) return "N/A";
+  if (p === 0) return "0";
+  const abs = Math.abs(p);
+  return `${p > 0 ? "+" : "-"}${abs < 1 ? abs.toFixed(1) : String(abs)}`;
+}
+
+/** "positive" when the shown edge is +2 or more, "negative" at -2 or less, else "neutral". */
+export function edgeTier(edge: number | null): "positive" | "negative" | "neutral" | "none" {
+  if (edge === null || !Number.isFinite(edge)) return "none";
+  const p = edgePoints(edge);
+  if (p >= VALUE_EDGE_POINTS) return "positive";
+  if (p <= -VALUE_EDGE_POINTS) return "negative";
+  return "neutral";
+}
+
+/** A value spot: EV positive and an edge shown as +2 points or more. */
+export function isValueSpot(edge: number | null, evValue: number | null): boolean {
+  return edge !== null && evValue !== null && evValue > 0 && edgeTier(edge) === "positive";
 }
 
 /* Shapes returned by GET /api/odds?fightId= (shared by the route and the UI). */

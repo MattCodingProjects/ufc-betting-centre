@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { edgeTone, formatEdge } from "@/components/ValuePanel";
+import { AddToParlay, edgeTone, formatEdge } from "@/components/ValuePanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { useBankroll, type BankrollPrefs } from "@/lib/useBankroll";
 import { assess, formatMoney, formatOdds, formatPct, formatSignedMoney, type Assessment } from "@/lib/odds";
+import type { SlipMarketRef } from "@/lib/slipStore";
 import type { ValueResponse, ValueSpot } from "@/app/api/value/route";
 
 export type ValueBoardState =
@@ -21,7 +22,7 @@ interface Props {
   rows: number;
 }
 
-const BET_TYPE_LABELS: Record<string, string> = {
+export const BET_TYPE_LABELS: Record<string, string> = {
   moneyline: "REC BET · MONEYLINE",
   method: "REC BET · METHOD",
   rounds: "REC BET · ROUNDS",
@@ -55,7 +56,16 @@ export default function ValueBoard({ state, onRetry, rows }: Props) {
           TOP VALUE
         </h2>
         <span className="section-rule-line-gold min-w-[24px]" />
-        <span className="font-mono text-label-sm text-ufc-gray-2">MODEL vs MARKET · BEST EV FIRST</span>
+        <span className="font-mono text-label-sm text-ufc-gray-2 flex flex-wrap items-center gap-x-2">
+          <span>MODEL vs MARKET · BEST EV FIRST</span>
+          <span aria-hidden="true">·</span>
+          <Link
+            href="/value"
+            className="text-ufc-gold underline underline-offset-2 transition-colors duration-fast ease-mech hover:text-white"
+          >
+            {state.kind === "ready" ? `ALL ${state.data.total} VALUE SPOTS` : "ALL VALUE SPOTS"}
+          </Link>
+        </span>
       </div>
 
       {state.kind === "loading" && (
@@ -129,51 +139,73 @@ function StakeCell({ a }: { a: Assessment | null }) {
   return <span className="text-ufc-teal font-bold">{formatMoney(a.stake)}</span>;
 }
 
+/** The price of a spot with its source, book and time, for assess(). */
+export function assessSpot(spot: ValueSpot, settings: BankrollPrefs): Assessment | null {
+  const quote = { odds: spot.price, source: spot.source, book: spot.book, capturedAt: spot.capturedAt };
+  // A moneyline price is weighed against the other side (de-vigged when allowed); a prop has none.
+  return assess(spot.modelProb, quote, settings, spot.selection.startsWith("ml:") ? spot.opposing : undefined);
+}
+
+/** The parlay leg a spot stands for (see findMarket in src/lib/slipStore.ts). */
+export function spotPick(spot: ValueSpot): SlipMarketRef {
+  return spot.kind === "moneyline" && spot.fighterId !== null
+    ? { fightId: spot.fightId, marketId: `ml-${spot.fighterId}`, label: `${spot.label} to win` }
+    : { fightId: spot.fightId, label: spot.label };
+}
+
+/** What a spot is, for its sub-line: "MONEYLINE", "REC BET · ROUNDS". */
+export function spotTag(spot: ValueSpot): string {
+  return spot.kind === "moneyline" ? "MONEYLINE" : (BET_TYPE_LABELS[spot.betType] ?? "REC BET");
+}
+
 function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; settings: BankrollPrefs }) {
   // Same assessment as the fight page: the board stake follows the value panel's NO BET rules.
-  const a = assess(spot.modelProb, spot.price, settings, spot.opposingPrice);
-  const tag = spot.kind === "moneyline" ? "MONEYLINE" : (BET_TYPE_LABELS[spot.betType] ?? "REC BET");
+  const a = assessSpot(spot, settings);
   const matchup = `${spot.fighterAName} vs ${spot.fighterBName}`.toUpperCase();
-  const sub = `${tag} · ${matchup} · ${spot.eventName.toUpperCase()}`;
+  const sub = `${spotTag(spot)} · ${matchup} · ${spot.eventName.toUpperCase()}`;
+  const pick = spot.kind === "moneyline" ? `${spot.label} to win` : spot.label;
 
+  // The link covers the row (its ::after spans the item); ADD TO PARLAY sits
+  // above it, so no control is nested in the link.
   return (
-    <li>
-      <Link
-        href={`/events/${spot.eventId}/fights/${spot.fightId}`}
-        className={`${ROW_CLASS} block border border-ufc-border bg-ufc-dark px-4 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red`}
-      >
-        <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] lg:grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2 items-center">
-          <span className="font-mono text-label-sm text-ufc-gray-2 self-start lg:self-center">
-            {String(rank).padStart(2, "0")}
+    <li
+      className={`${ROW_CLASS} relative border border-ufc-border bg-ufc-dark px-4 py-3 transition-colors duration-fast ease-mech hover:border-ufc-red focus-within:border-ufc-red`}
+    >
+      <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] lg:grid-cols-[2rem_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-2 items-center">
+        <span className="font-mono text-label-sm text-ufc-gray-2 self-start lg:self-center">
+          {String(rank).padStart(2, "0")}
+        </span>
+        <Link
+          href={`/events/${spot.eventId}/fights/${spot.fightId}`}
+          className="min-w-0 block after:absolute after:inset-0 after:content-['']"
+        >
+          <span className="block font-display text-lg leading-none text-white break-words lg:truncate" title={spot.label}>
+            {spot.label.toUpperCase()}
           </span>
-          <div className="min-w-0">
-            <div className="font-display text-lg leading-none text-white break-words lg:truncate" title={spot.label}>
-              {spot.label.toUpperCase()}
-            </div>
-            <div className="font-mono text-label-sm text-ufc-gray-2 mt-1 break-words lg:truncate" title={sub}>
-              {sub}
-            </div>
-          </div>
-          <dl className="col-span-2 lg:col-span-1 grid grid-cols-3 lg:grid-cols-[repeat(6,5.25rem)] gap-x-3 gap-y-2">
-            <Metric label="PRICE">{formatOdds(spot.price, settings.oddsFormat)}</Metric>
-            <Metric label="MODEL">{formatPct(spot.modelProb)}</Metric>
-            <Metric label={spot.devigged ? "FAIR" : "IMPLIED"}>{formatPct(spot.fairProb)}</Metric>
-            <Metric label="EDGE">
-              <span className={`font-bold ${edgeTone(spot.edge)}`}>{formatEdge(spot.edge)}</span>
-            </Metric>
-            <Metric label="EV / $100">
-              <span className={spot.ev > 0 ? "text-ufc-teal" : spot.ev < 0 ? "text-ufc-red" : undefined}>
-                {formatSignedMoney(spot.evPer100)}
-              </span>
-            </Metric>
-            <Metric label="STAKE">
-              <span data-testid="value-stake">
-                <StakeCell a={a} />
-              </span>
-            </Metric>
-          </dl>
-        </div>
-      </Link>
+          <span className="block font-mono text-label-sm text-ufc-gray-2 mt-1 break-words lg:truncate" title={sub}>
+            {sub}
+          </span>
+        </Link>
+        <dl className="col-span-2 lg:col-span-1 grid grid-cols-3 lg:grid-cols-[repeat(6,5.25rem)] gap-x-3 gap-y-2">
+          <Metric label="PRICE">{formatOdds(spot.price, settings.oddsFormat)}</Metric>
+          <Metric label="MODEL">{formatPct(spot.modelProb)}</Metric>
+          <Metric label={spot.devigged ? "FAIR" : "IMPLIED"}>{formatPct(spot.fairProb)}</Metric>
+          <Metric label="EDGE">
+            <span className={`font-bold ${edgeTone(spot.edge)}`}>{formatEdge(spot.edge)}</span>
+          </Metric>
+          <Metric label="EV / $100">
+            <span className={spot.ev > 0 ? "text-ufc-teal" : spot.ev < 0 ? "text-ufc-red" : undefined}>
+              {formatSignedMoney(spot.evPer100)}
+            </span>
+          </Metric>
+          <Metric label="STAKE">
+            <span data-testid="value-stake">
+              <StakeCell a={a} />
+            </span>
+          </Metric>
+        </dl>
+        <AddToParlay pick={spotPick(spot)} subject={pick} className="relative z-10 pointer-events-none [&>*]:pointer-events-auto col-span-2 lg:col-span-1 lg:max-w-[12rem]" />
+      </div>
     </li>
   );
 }

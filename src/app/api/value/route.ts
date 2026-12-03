@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import { intParam, jsonOk, withErrorHandling } from "@/lib/api";
 import { EVENT_IS_CURRENT, currentEventsOrderSql } from "@/lib/eventDates";
-import { assess, normalizeSelection } from "@/lib/odds";
+import { assess, isValueSpot, normalizeSelection, type PriceQuote } from "@/lib/odds";
 import { parsePick } from "@/lib/parlay";
 
 /**
@@ -10,28 +10,28 @@ import { parsePick } from "@/lib/parlay";
  *
  * - moneyline sides: AI model probability for the fighter vs the latest
  *   moneyline price, fair probability de-vigged against the other side's
- *   latest price when the two carry a non-negative margin (the fight page
- *   rule, via assess() in src/lib/odds.ts);
+ *   latest price only when devigBlocker() in src/lib/odds.ts allows it
+ *   (same source and book, captured within an hour, non-negative margin;
+ *   the fight page rule, via assess());
  * - priced recommended bets: the bet's confidence vs the latest price of
  *   its selection (`bet:<normalized pick>`), vig not removed. A bet that is
- *   a plain moneyline ("X to win") on a fighter who already has an `ml:`
- *   spot on that fight is left out, so each side is counted once (the
- *   de-vigged moneyline spot is kept).
+ *   a plain moneyline ("X to win") is X's moneyline: when X has an `ml:`
+ *   spot it is left out, so each side is counted once (the moneyline spot
+ *   is kept); when X's moneyline is priced but has no AI probability, the
+ *   bet is priced from it with the bet's confidence (selection `ml:<id>`),
+ *   as its card on the fight page is.
  *
  * Settled fights (a winner or a result method) and spots without a model
  * probability or a price are left out. `spots` holds only positive-EV spots,
  * best EV first, ties by edge, then by fight and selection for a stable
- * order; `total` counts them before the limit. `eventCounts` maps each
- * current event id to its value spots: priced spots (EV positive or not)
- * whose edge is at least 2 percentage points.
+ * order; `total` counts them before the limit (up to MAX_LIMIT, enough for
+ * the /value page to list every spot). `eventCounts` maps each current event
+ * id to its value spots: spots with positive EV whose edge, shown in whole
+ * points, is +2 or more (isValueSpot() in src/lib/odds.ts).
  */
 
 const DEFAULT_LIMIT = 5;
-const MAX_LIMIT = 50;
-/** Edge (probability points as a fraction) from which a spot counts as a value spot. */
-const VALUE_SPOT_EDGE = 0.02;
-/** Float slack so an edge of exactly 2.0 points counts. */
-const EPS = 1e-9;
+const MAX_LIMIT = 500;
 
 export type ValueSpotKind = "moneyline" | "bet";
 
@@ -56,6 +56,8 @@ export interface ValueSpot {
   price: number;
   /** Latest price of the other moneyline side, null for bets or when unpriced. */
   opposingPrice: number | null;
+  /** The other moneyline side's latest price with its source, book and time, null when opposingPrice is. */
+  opposing: PriceQuote | null;
   /** Market fair probability. */
   fairProb: number;
   devigged: boolean;
@@ -117,6 +119,10 @@ const NO_SIZING = { bankroll: 0, kellyFraction: 0, maxStakePct: 0 };
 function toIso(sqliteUtc: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?Z?$/.exec(sqliteUtc);
   return m ? `${m[1]}T${m[2]}${m[3] ?? ""}Z` : sqliteUtc;
+}
+
+function quoteOf(p: PriceRow): PriceQuote {
+  return { odds: p.odds_decimal, source: p.source, book: p.book, capturedAt: toIso(p.captured_at) };
 }
 
 const UNSETTLED_CURRENT = `${EVENT_IS_CURRENT} AND f.winner_id IS NULL AND f.result_method IS NULL`;
@@ -210,7 +216,10 @@ async function getValue(request: Request) {
   ): boolean {
     const price = priceOf.get(`${fight.fight_id}|${selection}`);
     if (!price || modelProb == null || !Number.isFinite(modelProb)) return false;
-    const a = assess(modelProb, price.odds_decimal, NO_SIZING, opposing?.odds_decimal ?? null);
+    const quote = quoteOf(price);
+    // Moneyline sides always name the other side (null when it is unpriced); bets have none.
+    const opp = opposing ? quoteOf(opposing) : selection.startsWith("ml:") ? null : undefined;
+    const a = assess(modelProb, quote, NO_SIZING, opp);
     if (!a || a.edge === null || a.ev === null) return false;
     all.push({
       kind,
@@ -226,7 +235,8 @@ async function getValue(request: Request) {
       fighterBName: fight.fighter_b_name,
       modelProb,
       price: price.odds_decimal,
-      opposingPrice: opposing?.odds_decimal ?? null,
+      opposingPrice: opp ? opp.odds : null,
+      opposing: opp ?? null,
       fairProb: a.pMarket,
       devigged: a.devigged,
       edge: a.edge,
@@ -234,7 +244,7 @@ async function getValue(request: Request) {
       evPer100: Math.round(a.ev * 10000) / 100,
       source: price.source,
       book: price.book,
-      capturedAt: toIso(price.captured_at),
+      capturedAt: quote.capturedAt,
     });
     return true;
   }
@@ -270,15 +280,23 @@ async function getValue(request: Request) {
       const selection = normalizeSelection(b.pick);
       if (selection === "bet:" || seen.has(selection)) continue;
       seen.add(selection);
-      // "X to win" duplicates X's ml: spot; keep the de-vigged one.
+      // "X to win" is X's moneyline: counted once, priced like the value panel.
       const pick = parsePick({ label: b.pick }, fightSides);
-      if (pick?.kind === "moneyline" && mlSpots.has(pick.fighterId)) continue;
+      if (pick?.kind === "moneyline") {
+        if (mlSpots.has(pick.fighterId)) continue;
+        const ml = `ml:${pick.fighterId}`;
+        if (priceOf.has(`${f.fight_id}|${ml}`)) {
+          const otherId = pick.fighterId === f.fighter_a_id ? f.fighter_b_id : f.fighter_a_id;
+          add(f, "bet", ml, b.pick, b.bet_type, pick.fighterId, b.confidence, priceOf.get(`${f.fight_id}|ml:${otherId}`));
+          continue;
+        }
+      }
       add(f, "bet", selection, b.pick, b.bet_type, null, b.confidence, undefined);
     }
   }
 
   for (const s of all) {
-    if (s.edge >= VALUE_SPOT_EDGE - EPS) eventCounts[String(s.eventId)] += 1;
+    if (isValueSpot(s.edge, s.ev)) eventCounts[String(s.eventId)] += 1;
   }
 
   const ranked = all
