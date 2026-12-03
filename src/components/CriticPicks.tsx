@@ -1,3 +1,5 @@
+import { OutcomeChip, type PickOutcome } from "@/components/FightResult";
+
 interface CriticPick {
   source_name: string;
   picked_fighter_id: number;
@@ -11,6 +13,19 @@ interface Props {
   fighterAName: string;
   fighterBName: string;
   aiPickedFighterId?: number | null;
+  /**
+   * Once the fight has a result: the winner's id, or null for a draw or a
+   * no contest. Absent (undefined) before a result, which renders the rows
+   * as for an upcoming fight.
+   */
+  winnerId?: number | null;
+}
+
+/** RIGHT, WRONG or NO WINNER for one critic pick; null before a result. */
+export function criticOutcome(pickedId: number, winnerId: number | null | undefined): PickOutcome | null {
+  if (winnerId === undefined) return null;
+  if (winnerId === null) return "no-winner";
+  return pickedId === winnerId ? "hit" : "miss";
 }
 
 export default function CriticPicks({
@@ -19,6 +34,7 @@ export default function CriticPicks({
   fighterAName,
   fighterBName,
   aiPickedFighterId = null,
+  winnerId,
 }: Props) {
   if (picks.length === 0) {
     return (
@@ -36,6 +52,7 @@ export default function CriticPicks({
           aiPickedFighterId !== null &&
           pick.picked_fighter_id === aiPickedFighterId;
         const pickColor = matchesAI ? "text-ufc-teal" : "text-ufc-red";
+        const outcome = criticOutcome(pick.picked_fighter_id, winnerId);
         return (
           <div
             key={`${pick.source_name}-${i}`}
@@ -55,6 +72,12 @@ export default function CriticPicks({
                 <span className="block font-normal text-ufc-gray-2">
                   <span className="sr-only">, </span>
                   {matchesAI ? "WITH AI" : "VS AI"}
+                </span>
+              )}
+              {outcome && (
+                <span className="block mt-1">
+                  <span className="sr-only">, </span>
+                  <OutcomeChip outcome={outcome} words={{ hit: "RIGHT", miss: "WRONG" }} testId="critic-outcome" />
                 </span>
               )}
             </div>

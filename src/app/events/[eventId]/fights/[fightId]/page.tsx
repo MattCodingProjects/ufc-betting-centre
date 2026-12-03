@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import FighterHead2Head from "@/components/FighterHead2Head";
-import AIPrediction from "@/components/AIPrediction";
+import AIPrediction, { winProbabilityLabel } from "@/components/AIPrediction";
+import { FightResultBanner, fightOutcome, pickOutcome } from "@/components/FightResult";
+import { LogBetFightContext } from "@/components/LogBetDialog";
 import RecommendedBet from "@/components/RecommendedBet";
 import ValuePanel from "@/components/ValuePanel";
 import CriticPicks from "@/components/CriticPicks";
@@ -15,6 +17,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import PageTitle from "@/components/PageTitle";
+import { eventDayState } from "@/lib/dates";
 import type {
   Fight,
   Fighter,
@@ -177,6 +180,13 @@ export default function FightDetailPage() {
         ? fighterB.name
         : null;
 
+  // Result of a decided fight (winner, or a draw / no contest).
+  const outcome = fightOutcome(fight);
+  const aiOutcome = pickOutcome(outcome, aiPickedFighterId);
+  const criticRight = outcome.winnerId !== null
+    ? criticPicks.filter((p) => p.picked_fighter_id === outcome.winnerId).length
+    : null;
+
   const criticForA = criticPicks.filter(
     (p) => p.picked_fighter_id === fighterA.id
   ).length;
@@ -187,104 +197,126 @@ export default function FightDetailPage() {
       : (criticForA > criticForB ? fighterA.name : fighterB.name).toUpperCase();
   const criticMeta =
     criticPicks.length > 0
-      ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensus}`
+      ? `CONSENSUS · ${criticForA}-${criticForB} ${criticConsensus}` +
+        (criticRight !== null ? ` · ${criticRight}/${criticPicks.length} RIGHT` : "")
       : "NO PICKS YET";
 
   // A fight with a recorded result takes no new stakes.
   const settled = fight.winner_id != null || fight.result_method != null;
+  const eventPast = eventDayState(event?.date) === "past";
 
   const eventName = event?.name ?? "EVENT";
   const weightClass = fight?.weight_class ?? "";
   const cardLabel = boutLabel ?? (fight?.card_position === "main" ? "MAIN CARD" : "PRELIM");
 
   return (
-    <div>
-      <PageTitle title={`${fighterA.name} vs ${fighterB.name}`} />
-      {/* The head-to-head below is the visual heading; this names it for the outline. */}
-      <h1 className="sr-only">
-        {fighterA.name} vs {fighterB.name}
-      </h1>
-      <div className="font-mono text-label-sm text-ufc-gray-2 mb-4">
-        <Link
-          href={`/events/${eventId}`}
-          className="transition-colors duration-fast ease-mech hover:text-white"
-        >
-          ← {eventName.toUpperCase()}
-        </Link>
-        {" / "}
-        {cardLabel}
-        {weightClass && ` · ${weightClass.toUpperCase()}`}
+    <LogBetFightContext.Provider
+      value={{
+        fightId: fight.id,
+        eventId: event?.id ?? null,
+        matchup: `${fighterA.name} vs ${fighterB.name}`,
+        eventName: event?.name ?? null,
+      }}
+    >
+      <div>
+        <PageTitle title={`${fighterA.name} vs ${fighterB.name}`} />
+        {/* The head-to-head below is the visual heading; this names it for the outline. */}
+        <h1 className="sr-only">
+          {fighterA.name} vs {fighterB.name}
+        </h1>
+        <div className="font-mono text-label-sm text-ufc-gray-2 mb-4">
+          <Link
+            href={`/events/${eventId}`}
+            className="transition-colors duration-fast ease-mech hover:text-white"
+          >
+            ← {eventName.toUpperCase()}
+          </Link>
+          {" / "}
+          {cardLabel}
+          {weightClass && ` · ${weightClass.toUpperCase()}`}
+        </div>
+
+        <FightResultBanner
+          outcome={outcome}
+          fighterAName={fighterA.name}
+          fighterBName={fighterB.name}
+          eventPast={eventPast}
+          aiOutcome={aiOutcome}
+        />
+
+        <FighterHead2Head
+          fighterA={fighterA}
+          fighterB={fighterB}
+          probabilityA={aiProbA?.confidence ?? null}
+          probabilityB={aiProbB?.confidence ?? null}
+          {...(outcome.resolved ? { winnerSide: outcome.winnerSide } : {})}
+        />
+
+        <SectionRule
+          title="AI PREDICTION"
+          color="red"
+          meta={
+            aiPrediction
+              ? `CLAUDE · ${winProbabilityLabel(aiPrediction.confidence)}`
+              : "PENDING"
+          }
+        />
+        <AIPrediction
+          reasoning={aiReasoning}
+          confidence={aiPrediction?.confidence ?? null}
+          pickedFighterName={aiPickedName}
+          methodOfVictory={aiPrediction?.method_of_victory ?? null}
+          outcome={aiOutcome}
+        />
+
+        <ValuePanel
+          fightId={fight.id}
+          sides={[
+            { id: fighterA.id, name: fighterA.name, modelProb: aiProbA?.confidence ?? null },
+            { id: fighterB.id, name: fighterB.name, modelProb: aiProbB?.confidence ?? null },
+          ]}
+          odds={odds}
+          status={oddsStatus}
+          onRetry={retryOdds}
+          onChanged={loadOdds}
+          now={oddsFetchedAt}
+          settled={settled}
+        />
+
+        <SectionRule
+          title="RECOMMENDED BETS"
+          color="gold"
+          meta={`${recommendedBets.length} PICKS`}
+        />
+        <RecommendedBet
+          bets={recommendedBets}
+          fightId={fight.id}
+          odds={oddsStatus === "ready" ? odds : null}
+          onOddsChanged={loadOdds}
+          now={oddsFetchedAt}
+          settled={settled}
+        />
+
+        <SectionRule title="CRITIC PICKS" color="red" meta={criticMeta} />
+        <CriticPicks
+          picks={criticPicks}
+          fighterAId={fighterA.id}
+          fighterAName={fighterA.name}
+          fighterBName={fighterB.name}
+          aiPickedFighterId={aiPickedFighterId}
+          {...(outcome.resolved ? { winnerId: outcome.winnerId } : {})}
+        />
+
+        <SectionRule title="TALE OF THE TAPE" color="gray" meta="SIDE BY SIDE" />
+        <TaleOfTheTape fighterA={fighterA} fighterB={fighterB} />
+
+        <SectionRule
+          title="SOCIAL FEED"
+          color="gray"
+          meta={`${socialPosts.length} POSTS · X + REDDIT`}
+        />
+        <SocialFeed posts={socialPosts} />
       </div>
-
-      <FighterHead2Head
-        fighterA={fighterA}
-        fighterB={fighterB}
-        probabilityA={aiProbA?.confidence ?? null}
-        probabilityB={aiProbB?.confidence ?? null}
-      />
-
-      <SectionRule
-        title="AI PREDICTION"
-        color="red"
-        meta={
-          aiPrediction
-            ? `CLAUDE · ${Math.round(aiPrediction.confidence * 100)}% CONFIDENCE`
-            : "PENDING"
-        }
-      />
-      <AIPrediction
-        reasoning={aiReasoning}
-        confidence={aiPrediction?.confidence ?? null}
-        pickedFighterName={aiPickedName}
-        methodOfVictory={aiPrediction?.method_of_victory ?? null}
-      />
-
-      <ValuePanel
-        fightId={fight.id}
-        sides={[
-          { id: fighterA.id, name: fighterA.name, modelProb: aiProbA?.confidence ?? null },
-          { id: fighterB.id, name: fighterB.name, modelProb: aiProbB?.confidence ?? null },
-        ]}
-        odds={odds}
-        status={oddsStatus}
-        onRetry={retryOdds}
-        onChanged={loadOdds}
-        now={oddsFetchedAt}
-        settled={settled}
-      />
-
-      <SectionRule
-        title="RECOMMENDED BETS"
-        color="gold"
-        meta={`${recommendedBets.length} PICKS`}
-      />
-      <RecommendedBet
-        bets={recommendedBets}
-        fightId={fight.id}
-        odds={oddsStatus === "ready" ? odds : null}
-        onOddsChanged={loadOdds}
-        now={oddsFetchedAt}
-        settled={settled}
-      />
-
-      <SectionRule title="CRITIC PICKS" color="red" meta={criticMeta} />
-      <CriticPicks
-        picks={criticPicks}
-        fighterAId={fighterA.id}
-        fighterAName={fighterA.name}
-        fighterBName={fighterB.name}
-        aiPickedFighterId={aiPickedFighterId}
-      />
-
-      <SectionRule title="TALE OF THE TAPE" color="gray" meta="SIDE BY SIDE" />
-      <TaleOfTheTape fighterA={fighterA} fighterB={fighterB} />
-
-      <SectionRule
-        title="SOCIAL FEED"
-        color="gray"
-        meta={`${socialPosts.length} POSTS · X + REDDIT`}
-      />
-      <SocialFeed posts={socialPosts} />
-    </div>
+    </LogBetFightContext.Provider>
   );
 }

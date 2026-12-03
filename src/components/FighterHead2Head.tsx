@@ -20,6 +20,24 @@ interface Props {
   contextLabelB?: string;
   /** False hides the AI win probability block (e.g. on the compare page). */
   showProbability?: boolean;
+  /**
+   * Set once the fight has a result: the winner's side, or null for a draw
+   * or a no contest. The winner then gets a W chip and the loser is dimmed,
+   * instead of highlighting the AI favourite. Absent: upcoming rendering.
+   */
+  winnerSide?: "a" | "b" | null;
+}
+
+function WinChip() {
+  return (
+    <span
+      data-testid="h2h-win-chip"
+      className="inline-flex shrink-0 items-center justify-center bg-ufc-teal text-ufc-black font-display leading-none align-middle w-7 h-7 text-display-sm"
+    >
+      <span aria-hidden="true">W</span>
+      <span className="sr-only">(winner)</span>
+    </span>
+  );
 }
 
 export default function FighterHead2Head({
@@ -30,10 +48,20 @@ export default function FighterHead2Head({
   contextLabelA = "FIGHTER A",
   contextLabelB = "FIGHTER B",
   showProbability = true,
+  winnerSide,
 }: Props) {
   const probA = showProbability && probabilityA != null ? Math.round(probabilityA * 100) : null;
   const probB = showProbability && probabilityB != null ? Math.round(probabilityB * 100) : null;
   const aFavored = probA !== null && probB !== null ? probA >= probB : null;
+  const hasResult = winnerSide !== undefined;
+  const aWon = winnerSide === "a";
+  const bWon = winnerSide === "b";
+  // With a result the winner is in colour and the loser dimmed; a draw or
+  // no contest highlights nobody. Without one, the AI favourite is highlighted.
+  const highlightA = hasResult ? aWon : aFavored === true;
+  const highlightB = hasResult ? bWon : aFavored === false;
+  const probTone = (highlight: boolean, lost: boolean) =>
+    hasResult ? (lost ? "text-ufc-gray-2" : "text-ufc-gray-1") : highlight ? "text-ufc-teal" : "text-ufc-gray-1";
 
   function record(f: FighterSummary) {
     return `${f.record_wins}-${f.record_losses}-${f.record_draws}`;
@@ -48,7 +76,7 @@ export default function FighterHead2Head({
             <FighterPhoto
               src={fighterA.photo_url}
               alt=""
-              inColor={aFavored === true}
+              inColor={highlightA}
             />
           </div>
           <div className="p-5">
@@ -56,7 +84,14 @@ export default function FighterHead2Head({
               {contextLabelA.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterA.id}`} className="block">
-              <div className="break-words font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
+              <div
+                className={`break-words font-display text-[28px] sm:text-[38px] leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors ${bWon ? "text-ufc-gray-2" : "text-white"}`}
+              >
+                {aWon && (
+                  <span className="mr-2">
+                    <WinChip />
+                  </span>
+                )}
                 {fighterA.name.toUpperCase()}
               </div>
             </Link>
@@ -67,7 +102,7 @@ export default function FighterHead2Head({
             {!showProbability ? null : probA !== null ? (
               <>
                 <div
-                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${probTone(aFavored === true, bWon)}`}
                 >
                   {probA}
                   <span className="text-[42px]">%</span>
@@ -91,8 +126,15 @@ export default function FighterHead2Head({
               {contextLabelB.toUpperCase()}
             </div>
             <Link href={`/fighters/${fighterB.id}`} className="block">
-              <div className="break-words font-display text-[28px] sm:text-[38px] text-white leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors">
+              <div
+                className={`break-words font-display text-[28px] sm:text-[38px] leading-[0.95] mt-1.5 hover:text-ufc-gold duration-fast ease-mech transition-colors ${aWon ? "text-ufc-gray-2" : "text-white"}`}
+              >
                 {fighterB.name.toUpperCase()}
+                {bWon && (
+                  <span className="ml-2">
+                    <WinChip />
+                  </span>
+                )}
               </div>
             </Link>
             <div className="font-mono text-body-sm text-ufc-gray-1 mt-0.5">
@@ -102,7 +144,7 @@ export default function FighterHead2Head({
             {!showProbability ? null : probB !== null ? (
               <>
                 <div
-                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${aFavored === false ? "text-ufc-teal" : "text-ufc-gray-1"}`}
+                  className={`font-display text-[90px] leading-[0.85] mt-4 tracking-tighter ${probTone(aFavored === false, aWon)}`}
                 >
                   {probB}
                   <span className="text-[42px]">%</span>
@@ -121,7 +163,7 @@ export default function FighterHead2Head({
             <FighterPhoto
               src={fighterB.photo_url}
               alt=""
-              inColor={aFavored === false}
+              inColor={highlightB}
             />
           </div>
         </div>
