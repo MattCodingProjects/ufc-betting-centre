@@ -16,7 +16,7 @@ and updates it before ending.
 1. [x] Phase 5 of `docs/superpowers/plans/2026-05-07-ui-polish-pass.md` (Tasks 29 to 32 plus final wrap-up)
 2. [x] Independent review of the polish pass, fix confirmed findings
 3. [x] Checkpoint: commit, push, tag, write `docs/CHECKPOINT-2026-12-02.md`
-4. [ ] Project review, feature expansion, scraper polish (iterative)
+4. [x] Project review, feature expansion, scraper polish (iterative)
 
 ## Log
 
@@ -110,3 +110,5 @@ and updates it before ending.
 - Iteration 5 exit: pytest 398 (+1 skipped), vitest 720, tsc clean, lint 0 errors, build OK, smoke 47/47. Reseeded, dev server restarted.
 - Final review of iteration 5 launched. Final checkpoint drafted: docs/CHECKPOINT-2026-12-03.md.
 - Final review of iteration 5: invariant, de-vig blocking, CLV, ADD TO PARLAY, slip sync, value counts and a11y all held up. Findings: LOG PARLAY dialog offers Kelly on correlated slips; moneyline recommended cards priced off Claude bet confidence instead of the AI side probability; dialog/parlay edge precision and colours off the shared rule; void bets in AVG CLV; no test for slip sync; one flaky migration parity test. Final fixer launched.
+- Final fixes DONE (8933182..9813b04): correlated slips log no model probability and show NO BET; X-to-win cards priced with the AI side probability (fallback labelled CLAUDE BET CONFIDENCE); shared edgeTone/formatEdgePoints in dialog and parlay page; void bets excluded from AVG CLV; smoke checks for slip reload; flaky parity test fixed (baseline rows used datetime('now') with whole-second precision; now a fixed timestamp).
+- FINAL gates: pytest 399 (+1 skipped) x2, vitest 730, tsc clean, lint 0 errors, build OK, smoke 49/49. Final checkpoint: docs/CHECKPOINT-2026-12-03.md (code state 9813b04). Loop stopped.

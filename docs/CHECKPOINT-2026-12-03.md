@@ -1,17 +1,17 @@
 # Checkpoint: 2026-12-03 (end of the autonomous run)
 
-Branch: `claude/intelligent-babbage-m6f2bh`. Previous checkpoint: `docs/CHECKPOINT-2026-12-02.md` (commit `670d6b6`, polish pass done).
-Since then: 184 commits, 182 files changed. The full log, with commit ranges per item, is `docs/superpowers/progress/autonomous-run-2026-12-02.md`.
+Branch: `claude/intelligent-babbage-m6f2bh`. Code state: commit `9813b04`. Previous checkpoint: `docs/CHECKPOINT-2026-12-02.md` (commit `670d6b6`, polish pass done).
+Since then: about 200 commits, 182 files changed. The full log, with commit ranges per item, is `docs/superpowers/progress/autonomous-run-2026-12-02.md`.
 
 ## State at this checkpoint
 
-- `npm test` (vitest): 720 passed
-- `scraper/venv/bin/python -m pytest scraper -q`: 398 passed, 1 skipped (the live fixtures test, which waits for `doctor.py capture`)
+- `npm test` (vitest): 730 passed
+- `scraper/venv/bin/python -m pytest scraper -q`: 399 passed, 1 skipped (the live fixtures test, which waits for `doctor.py capture`)
 - `npx tsc --noEmit`: clean; `npm run lint`: 0 errors, 1 existing warning (`<img>` in FighterPhoto)
 - `npm run build`: succeeds
-- `node e2e/smoke.cjs`: 47/47 (every page at 375, 768, 1280, plus behaviour checks)
+- `node e2e/smoke.cjs`: 49/49 (every page at 375, 768, 1280, plus behaviour checks)
 - axe (WCAG 2.2 AA): 0 violations on every page audited
-- Final independent review of iteration 5: see the progress log for its outcome
+- Final independent review of iteration 5: all findings fixed (correlated slips in LOG PARLAY, moneyline cards priced off the AI probability, one edge precision and colour rule, void bets out of AVG CLV, slip sync test, flaky migration parity test)
 
 ## What is new since the previous checkpoint
 
@@ -58,6 +58,6 @@ Since then: 184 commits, 182 files changed. The full log, with commit ranges per
 ## How to roll back to here
 
 ```bash
-git checkout <this commit>
+git checkout 9813b04
 ```
 (The previous checkpoint is `670d6b6`.)
