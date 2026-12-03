@@ -703,3 +703,86 @@ export function parseStoredSlip(raw: string | null): SlipLeg[] {
 export function parseLegPrice(text: string): number | null {
   return parseOddsInput(text)?.decimal ?? null;
 }
+
+/* ---------- market list ---------- */
+
+/**
+ * What a market backs, for spotting the same bet offered twice: the parsed
+ * pick when the label parses (so the AI moneyline "X to win" and Claude's
+ * recommended "X to win" or "X ML" are one market), else its selection key.
+ */
+function marketKey(m: Pick<ParlayMarket, "id" | "label" | "selection">, sides: FightSides): string {
+  const pick = parsePick({ marketId: m.id, label: m.label }, sides);
+  return pick ? `pick:${JSON.stringify(pick)}` : m.selection;
+}
+
+/** 2 for a price, plus 1 for a usable model probability. */
+function marketScore(m: Pick<ParlayMarket, "price" | "confidence">): number {
+  return (m.price ? 2 : 0) + (validProb(m.confidence) ? 1 : 0);
+}
+
+/**
+ * Drops markets that back the same bet as one listed before them, keeping
+ * one per selection: the one with a price and a model probability, and on a
+ * tie the first (the AI moneyline comes before Claude's recommendation). The
+ * kept market takes the place of the first of its group.
+ */
+export function dedupeMarkets<M extends Pick<ParlayMarket, "id" | "label" | "selection" | "price" | "confidence">>(
+  markets: M[],
+  sides: FightSides
+): M[] {
+  const out: M[] = [];
+  const slot = new Map<string, number>();
+  for (const m of markets) {
+    const key = marketKey(m, sides);
+    const i = slot.get(key);
+    if (i === undefined) {
+      slot.set(key, out.length);
+      out.push(m);
+    } else if (marketScore(m) > marketScore(out[i])) {
+      out[i] = m;
+    }
+  }
+  return out;
+}
+
+/* ---------- slip vs ledger ---------- */
+
+/**
+ * A leg as the ledger stores it: `<fightId>|<selection>`, the selection
+ * normalized the way POST /api/bets does (`ml:<id>`, or `bet:` and the
+ * lowercased pick).
+ */
+export function ledgerLegKey(fightId: number, selection: string): string {
+  const ml = /^ml:(\d+)$/i.exec(selection.trim());
+  const sel = ml ? `ml:${ml[1]}` : normalizeSelection(selection.trim().replace(/^bet:/i, ""));
+  return `${fightId}|${sel}`;
+}
+
+/** A ledger bet as GET /api/bets returns it, as far as the slip comparison needs. */
+export interface LedgerBetRef {
+  id: number;
+  status: string;
+  legs: { fightId: number; selection: string }[];
+}
+
+/**
+ * The first open ledger bet with exactly the slip's legs (same fights and
+ * selections, any order), or null. `ignoreId` skips one bet, such as the
+ * one just logged from this slip.
+ */
+export function findOpenDuplicate<B extends LedgerBetRef>(
+  slip: { fightId: number; selection: string }[],
+  bets: B[],
+  ignoreId: number | null = null
+): B | null {
+  if (slip.length === 0) return null;
+  const want = new Set(slip.map((l) => ledgerLegKey(l.fightId, l.selection)));
+  if (want.size !== slip.length) return null;
+  for (const b of bets) {
+    if (b.status !== "open" || b.id === ignoreId || b.legs.length !== want.size) continue;
+    const have = new Set(b.legs.map((l) => ledgerLegKey(l.fightId, l.selection)));
+    if (have.size === want.size && [...have].every((k) => want.has(k))) return b;
+  }
+  return null;
+}

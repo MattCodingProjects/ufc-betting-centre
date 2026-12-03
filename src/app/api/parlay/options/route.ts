@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { EVENT_IS_CURRENT, currentEventsOrderSql, eventIsCurrentSql } from "@/lib/eventDates";
 import type { OddsSource } from "@/lib/odds";
 import {
+  dedupeMarkets,
   inversePick,
   parsePick,
   scheduledRoundsSql,
@@ -65,6 +66,9 @@ function toIso(sqliteUtc: string): string {
  * captured_at, then id). Each fight carries `scheduledRounds` (5 for
  * title bouts and main events, else 3) and `titleBout` for the slip's
  * conflict check.
+ * A market that backs the same bet as another (Claude recommending the
+ * AI's moneyline side, or two picks that parse the same) is listed once:
+ * the one with a price and a model probability, else the first.
  * Fights without markets are left out.
  */
 async function getParlayOptions() {
@@ -224,7 +228,9 @@ async function getParlayOptions() {
       boutOrder: f.bout_order,
       scheduledRounds: f.scheduled_rounds,
       titleBout: f.title_bout === 1,
-      markets,
+      // Claude often recommends the AI's own moneyline ("X to win"): list
+      // each bet once, keeping the priced market with a model probability.
+      markets: dedupeMarkets(markets, sides),
     };
   });
 

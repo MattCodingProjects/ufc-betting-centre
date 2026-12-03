@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   combine,
   correlatedFights,
+  dedupeMarkets,
   elapsedSeconds,
   findConflicts,
+  findOpenDuplicate,
   gradeLeg,
   inversePick,
+  ledgerLegKey,
+  parseLegPrice,
   parsePick,
   parseStoredSlip,
   resolveFighter,
@@ -14,6 +18,7 @@ import {
   type FightResult,
   type FightSides,
   type LegGrade,
+  type ParlayMarket,
 } from "./parlay";
 
 const SIDES: FightSides = {
@@ -399,5 +404,105 @@ describe("parseStoredSlip", () => {
     expect(parseStoredSlip("{")).toEqual([]);
     expect(parseStoredSlip('{"a":1}')).toEqual([]);
     expect(parseStoredSlip(JSON.stringify({ legs: [oldLeg] }))).toHaveLength(1);
+  });
+});
+
+describe("leg prices stay as entered", () => {
+  it("keeps a typed decimal exactly", () => {
+    expect(parseLegPrice("1.95")).toBe(1.95);
+    expect(parseLegPrice("1.17")).toBe(1.17);
+    expect(parseLegPrice(" 2.5 ")).toBe(2.5);
+  });
+
+  it("keeps stored prices unchanged, scraped four-decimal ones included", () => {
+    const leg = {
+      legId: "1-ml-29",
+      fightId: 1,
+      matchup: "A vs B",
+      eventName: "E",
+      marketId: "ml-29",
+      category: "MONEYLINE",
+      label: "A to win",
+      confidence: 0.8,
+    };
+    const legs = parseStoredSlip(
+      JSON.stringify([
+        { ...leg, odds: 1.95 },
+        { ...leg, legId: "2", fightId: 2, odds: 1.1701 },
+        { ...leg, legId: "3", fightId: 3, odds: 1.9524 },
+      ])
+    );
+    expect(legs.map((l) => l.odds)).toEqual([1.95, 1.1701, 1.9524]);
+  });
+});
+
+describe("dedupeMarkets", () => {
+  type M = Pick<ParlayMarket, "id" | "label" | "selection" | "price" | "confidence">;
+  const price = (decimal: number) => ({ decimal, source: "demo" as const, book: null, capturedAt: "2026-12-01T00:00:00Z" });
+  const ml: M = { id: "ml-23", label: "Valen Ashcombe to win", selection: "ml:23", price: price(1.5), confidence: 0.62 };
+  const other: M = { id: "ml-17", label: "Osric Bramblewood to win", selection: "ml:17", price: price(2.6), confidence: 0.38 };
+  const rec: M = {
+    id: "rec-1",
+    label: "Valen Ashcombe to win",
+    selection: "bet:valen ashcombe to win",
+    price: price(1.5),
+    confidence: 0.62,
+  };
+  const over: M = { id: "rec-2", label: "Over 1.5 rounds", selection: "bet:over 1.5 rounds", price: null, confidence: 0.6 };
+
+  it("lists the AI moneyline once when Claude recommends the same side", () => {
+    const out = dedupeMarkets([ml, other, rec, over], SIDES);
+    expect(out.map((m) => m.id)).toEqual(["ml-23", "ml-17", "rec-2"]);
+  });
+
+  it("treats 'X ML' and a surname as the same moneyline", () => {
+    const out = dedupeMarkets([ml, { ...rec, label: "Ashcombe ML", selection: "bet:ashcombe ml" }], SIDES);
+    expect(out.map((m) => m.id)).toEqual(["ml-23"]);
+  });
+
+  it("prefers the market with a price, in the first one's place", () => {
+    const out = dedupeMarkets([{ ...ml, price: null }, other, rec], SIDES);
+    expect(out.map((m) => m.id)).toEqual(["rec-1", "ml-17"]);
+  });
+
+  it("prefers a model probability when both or neither have a price", () => {
+    const out = dedupeMarkets([{ ...ml, confidence: Number.NaN }, rec], SIDES);
+    expect(out.map((m) => m.id)).toEqual(["rec-1"]);
+  });
+
+  it("keeps the same selection offered twice only once, and unparsed picks by selection", () => {
+    const inv: M = { id: "rec-3-inv", label: "Over 1.5 rounds", selection: "bet:over 1.5 rounds", price: price(1.4), confidence: 0.3 };
+    const odd: M = { id: "rec-4", label: "Wins the crowd", selection: "bet:wins the crowd", price: null, confidence: 0.5 };
+    const out = dedupeMarkets([over, inv, odd, { ...odd, id: "rec-5" }], SIDES);
+    expect(out.map((m) => m.id)).toEqual(["rec-3-inv", "rec-4"]);
+  });
+});
+
+describe("findOpenDuplicate", () => {
+  const slip = [
+    { fightId: 1, selection: "ml:29" },
+    { fightId: 3, selection: "bet:fight does not go the distance" },
+  ];
+  const bet = (id: number, status: string, legs: { fightId: number; selection: string }[]) => ({ id, status, legs });
+
+  it("normalizes selections the way the ledger stores them", () => {
+    expect(ledgerLegKey(3, "bet:Fight does NOT go the distance.")).toBe("3|bet:fight does not go the distance");
+    expect(ledgerLegKey(1, "ML:29")).toBe("1|ml:29");
+  });
+
+  it("finds an open bet with the same legs in any order", () => {
+    const bets = [
+      bet(7, "won", [...slip]),
+      bet(8, "open", [slip[0]]),
+      bet(9, "open", [{ fightId: 3, selection: "bet:Fight does NOT go the distance" }, slip[0]]),
+    ];
+    expect(findOpenDuplicate(slip, bets)?.id).toBe(9);
+    expect(findOpenDuplicate(slip, bets, 9)).toBeNull();
+  });
+
+  it("needs exactly the same legs", () => {
+    expect(findOpenDuplicate(slip, [bet(1, "open", [...slip, { fightId: 4, selection: "ml:37" }])])).toBeNull();
+    expect(findOpenDuplicate(slip, [bet(1, "open", [slip[0], { fightId: 3, selection: "ml:48" }])])).toBeNull();
+    expect(findOpenDuplicate([], [bet(1, "open", [])])).toBeNull();
   });
 });
