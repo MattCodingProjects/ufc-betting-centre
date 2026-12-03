@@ -70,6 +70,20 @@ function setQuery(update: Record<string, string | null>, mode: "push" | "replace
   else window.history.replaceState(null, "", url);
 }
 
+/**
+ * Scrolls a chip's strip sideways (never the page) so the whole chip shows,
+ * with a little of its neighbour as a hint that the row scrolls.
+ */
+function revealChip(chip: HTMLElement) {
+  const strip = chip.parentElement;
+  if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+  const s = strip.getBoundingClientRect();
+  const c = chip.getBoundingClientRect();
+  const pad = 16;
+  if (c.left < s.left) strip.scrollLeft -= s.left - c.left + pad;
+  else if (c.right > s.right) strip.scrollLeft += c.right - s.right + pad;
+}
+
 /** The words behind a teal header name: WINNER, or CONSENSUS before a result. */
 function SideTag({ show, winner }: { show: boolean; winner: boolean }) {
   if (!show) return null;
@@ -328,17 +342,16 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
   }, [selectedEventId, requestKey]);
 
   // On a phone the chips are one scrolling row: bring the selected one into
-  // view (horizontally only, so the page itself does not jump).
+  // view on load, and a chip fully into view when it takes focus (browsers
+  // leave a half-visible focused chip where it is).
   const chipCount = events?.length ?? 0;
   useEffect(() => {
     const strip = chipStrip.current;
-    if (!strip || selectedEventId === null || strip.scrollWidth <= strip.clientWidth) return;
-    const chip = strip.querySelector<HTMLElement>(`[data-event-id="${selectedEventId}"]`);
-    if (!chip) return;
-    const left = chip.offsetLeft - strip.offsetLeft;
-    if (left < strip.scrollLeft || left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = Math.max(0, left - 16);
-    }
+    const chip =
+      selectedEventId === null
+        ? null
+        : strip?.querySelector<HTMLElement>(`[data-event-id="${selectedEventId}"]`);
+    if (chip) revealChip(chip);
   }, [selectedEventId, chipCount]);
 
   function selectEvent(id: number) {
@@ -443,7 +456,7 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
           ref={chipStrip}
           role="group"
           aria-label="Event"
-          className="mb-8 flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible snap-x snap-proximity -mx-1 px-1 py-1 sm:m-0 sm:p-0"
+          className="mb-8 flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible -mx-1 px-1 py-1 sm:m-0 sm:p-0"
           data-testid="event-chips"
         >
           {chips.map((ev) => {
@@ -455,7 +468,8 @@ function MatrixView({ eventParam }: { eventParam: number | null }) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => selectEvent(ev.id)}
-                className={`group shrink-0 snap-start max-w-[15rem] sm:max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
+                onFocus={(e) => revealChip(e.currentTarget)}
+                className={`group shrink-0 max-w-[15rem] sm:max-w-full text-left px-4 py-2 font-mono text-label-sm tracking-[2px] border transition-colors duration-fast ease-mech ${
                   active
                     ? "bg-ufc-red-deep border-ufc-red-deep text-white"
                     : "border-ufc-border text-ufc-gray-1 hover:border-white hover:text-white"
