@@ -14,8 +14,12 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   list, each fight with the AI's favoured side and probability. A REFRESH
   DATA button runs the five scraper steps and streams their progress
   (success, partial, failed, or skipped with a reason such as NO API KEY).
-- **Fight page**: tale of the tape, the AI pick with method and reasoning,
-  recommended bets, critic picks and Reddit posts for the bout.
+- **Fight page**: tale of the tape, the AI pick (its win probability, method
+  and reasoning), recommended bets, critic picks and Reddit posts for the
+  bout. Once the fight has a result, a RESULT banner names the winner,
+  method, round, time and detail (or DRAW / NO CONTEST), the AI pick is
+  marked HIT or MISS, each critic pick RIGHT or WRONG, and the head-to-head
+  marks the winner with a W and dims the loser.
 - **Value panel** (fight page): model probability against the de-vigged
   market price per fighter, edge in percentage points, EV per $100, the
   opening and current line with a sparkline, and a suggested stake. Lines come
@@ -93,7 +97,11 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   moneyline at the current price, with the Kelly stake prefilled), on each
   recommended bet, and LOG PARLAY on the parlay slip (every leg at its slip
   price) open a dialog to confirm the stake and each price before the bet is
-  saved. The ledger shows tiles for bets, total staked, profit, ROI (profit
+  saved. The dialog names each leg's fight, logs a prefilled price exactly
+  (a typed American price is converted once), shows the model %, implied %,
+  edge, EV and NO BET verdict at the typed price, and warns (without
+  blocking) when the stake is above your Kelly cap or bankroll or the same
+  bet is already open. The ledger shows tiles for bets, total staked, profit, ROI (profit
   over the stake of won and lost bets; voids returned the stake), win rate
   (won over won plus lost) and average CLV, a bankroll curve (your bankroll
   setting plus the running profit of settled bets, with a table view), and
