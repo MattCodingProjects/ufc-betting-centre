@@ -20,16 +20,34 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   method, round, time and detail (or DRAW / NO CONTEST), the AI pick is
   marked HIT or MISS, each critic pick RIGHT or WRONG, and the head-to-head
   marks the winner with a W and dims the loser.
-- **Value panel** (fight page): model probability against the de-vigged
-  market price per fighter, edge in percentage points, EV per $100, the
-  opening and current line with a sparkline, and a suggested stake. Lines come
-  from scraped BetMMA consensus prices or are entered by hand (American or
-  decimal odds). Stakes use fractional Kelly (default 1/4 Kelly, capped at 5%
+- **Value panel** (fight page): model probability against the market price
+  per fighter, edge in points, EV per $100, the opening and current line with
+  a sparkline, and a suggested stake. Lines come from scraped BetMMA consensus
+  prices or are entered by hand (American or decimal odds). **De-vig rule**:
+  the two sides' current prices are de-vigged (margin removed proportionally)
+  only when both come from the same source and book and were captured within
+  an hour of each other, with a margin of 0 or more; otherwise each side is
+  measured against its own implied probability, labelled VIG NOT REMOVED (a
+  price you type is never de-vigged against a book's price). A side whose EV
+  is not positive never shows a positive edge: when the model beats the
+  de-vigged price but not the vig, the edge is measured against the price with
+  vig. The same rule drives recommended bets, EDGE chips, TOP VALUE, /value
+  and the hero count. ADD TO PARLAY on each side card (and on recommended
+  bets, TOP VALUE and /value rows) puts the leg on the parlay slip, exactly as
+  the parlay page would, refusing duplicates and contradictions. Stakes use
+  fractional Kelly (default 1/4 Kelly, capped at 5%
   of a $1,000 bankroll, all editable and kept in your browser's
   localStorage). **Kelly caveat**: Kelly sizing is only as good as the
   probability fed into it, and the AI probabilities are not calibrated, so
   treat a stake as an upper bound for a bet you would make anyway, never as a
   reason to bet.
+- **Recommended bets** (fight page): an "X to win" card is X's moneyline,
+  priced from X's line with the value panel's fair probability, so both show
+  the same edge; other picks show EDGE VS IMPLIED (Claude's confidence
+  against the price with vig).
+- **Edge precision**: every edge in the app is shown in whole points, rounded
+  (one decimal under 1 point), and its colour (teal from +2, red from -2) and
+  the value spot count follow the number shown.
 - **Critics** (`/critics`): a pick matrix per event (past events show the
   winner and a hit or miss per cell) and a leaderboard of critics, the AI and
   the critic consensus, ranked by the 95% Wilson lower bound of their hit rate,
@@ -46,15 +64,21 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
   (winner, method, round, time) and whether the AI pick won.
 - **Top value** (home): a TOP VALUE board with the five best positive-EV
   spots on upcoming cards: moneyline sides (AI probability against the
-  de-vigged latest price, same rule as the value panel) and priced
+  latest price, de-vigged under the value panel's rule) and priced
   recommended bets (Claude's confidence against the latest price, vig not
-  removed; a recommended "X to win" is left out when X's moneyline side is
-  already listed, so no side is counted twice). Each row shows price, model and fair probability, edge, EV per
-  $100 and a stake from your bankroll settings. The hero counts the next
-  card's value spots (edge of 2 points or more).
+  removed; a recommended "X to win" is X's moneyline, so it is left out when
+  X's moneyline side is already listed). Each row shows price, model and fair
+  probability, edge, EV per $100 and a stake from your bankroll settings. The
+  hero counts the next card's value spots (positive EV and an edge shown as
+  +2 points or more) and links to them on /value; SEE ALL N SPOTS opens the
+  full list.
+- **Value spots** (`/value`): every positive-EV spot on upcoming cards, with
+  filters by event, kind (moneyline or other bets) and value spots only, sorted
+  by EV or edge (filters live in the URL), each row linking to its fight.
 - **EDGE chips** (event page): an upcoming fight with a positive model edge
-  shows EDGE +N (points) next to that fighter, teal from +2 points. The
-  event API returns each side's latest price, fair probability and edge.
+  shows EDGE +N (whole points, rounded) next to that fighter, teal from +2.
+  The event API returns each side's latest price, fair probability, edge and
+  EV.
 - **Fighters** (`/fighters`): search by name or nickname (case and accent
   insensitive, so `omalley` finds O'Malley), weight class chips with counts,
   upcoming cards or all fighters, and sort by name, most wins, win % or last
@@ -132,8 +156,8 @@ is a research tool, not betting advice: see [Known limitations](#known-limitatio
     WON, LOST or VOID on the bet (a void leg drops out of a parlay's price).
     Settled bets are stored and not re-graded unless you reopen them.
   - **CLV** (closing line value) of a leg is `price taken / closing price - 1`,
-    where the closing price is the last price recorded for the same selection
-    (`odds_snapshots`) before the event starts, taken as 22:00 UTC on the event
+    where the closing price is the last market price recorded for the same
+    selection (`odds_snapshots`, prices you typed excluded) before the event starts, taken as 22:00 UTC on the event
     date (the same cut-off as the accuracy page's market baseline). Positive
     CLV means you beat the closing line, the best single sign of a bettor's
     edge. A parlay's CLV compares the product of its taken prices with the
