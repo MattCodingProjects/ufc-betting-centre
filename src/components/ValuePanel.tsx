@@ -12,6 +12,7 @@ import { useBankroll, type BankrollPrefs } from "@/lib/useBankroll";
 import { addToParlay, type SlipMarketRef } from "@/lib/slipStore";
 import {
   assess,
+  devig2,
   devigBlocker,
   edgeTier,
   formatAge,
@@ -160,7 +161,7 @@ interface Props {
   onRetry: () => void;
   /** Called after a price is added or removed, to reload odds. */
   onChanged: () => void;
-  /** Epoch ms the odds were fetched at, for "2H AGO" ages. */
+  /** Epoch ms the odds were fetched at, for "2 H AGO" ages. */
   now: number;
   /** The fight has a result: show prices but no stakes or entry. */
   settled: boolean;
@@ -359,6 +360,7 @@ function SideCard({
   const fmt = (d: number) => formatOdds(d, settings.oddsFormat);
   const a = assess(side.modelProb, current, settings, opposing);
   const stakePctOfBankroll = a && !a.noBet ? a.stake / settings.bankroll : null;
+  const fair = current && opposing && devigBlocker(current, opposing) === null ? devig2(current.odds, opposing.odds) : null;
 
   async function handleRemove() {
     if (!current) return;
@@ -468,6 +470,9 @@ function SideCard({
               ]}
               defaultStake={a && !a.noBet ? a.stake : null}
               modelProbability={side.modelProb}
+              // Only a market the value panel may de-vig (same source and book, within an hour).
+              fairProbability={fair}
+              opposingOdds={fair !== null ? (opposing?.odds ?? null) : null}
               onClose={() => setLogging(false)}
             />
           )}

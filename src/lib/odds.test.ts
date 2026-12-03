@@ -328,9 +328,12 @@ describe("display helpers", () => {
     expect(kellyLabel(0.3)).toBe("30%");
     const now = Date.parse("2026-12-02T18:00:00Z");
     expect(formatAge("2026-12-02T17:59:40Z", now)).toBe("JUST NOW");
-    expect(formatAge("2026-12-02T17:15:00Z", now)).toBe("45M AGO");
-    expect(formatAge("2026-12-02T16:00:00Z", now)).toBe("2H AGO");
-    expect(formatAge("2026-11-27T18:00:00Z", now)).toBe("5D AGO");
+    // Same words as the freshness strip: MIN, never a bare M that reads as months.
+    expect(formatAge("2026-12-02T17:15:00Z", now)).toBe("45 MIN AGO");
+    expect(formatAge("2026-12-02 17:15:00", now)).toBe("45 MIN AGO");
+    expect(formatAge("2026-12-02T16:00:00Z", now)).toBe("2 H AGO");
+    expect(formatAge("2026-12-01T06:00:00Z", now)).toBe("1 D AGO");
+    expect(formatAge("2026-11-27T18:00:00Z", now)).toBe("5 D AGO");
     expect(formatAge("garbage", now)).toBe("");
   });
 });

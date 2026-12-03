@@ -6,6 +6,8 @@
  * shows them as percentage points.
  */
 
+import { formatAge as formatElapsed } from "./freshness";
+
 /** Smallest and largest decimal price the app accepts (matches odds_snapshots CHECK). */
 export const MIN_DECIMAL = 1.01;
 export const MAX_DECIMAL = 1001;
@@ -420,14 +422,13 @@ export function formatPct(fraction: number, digits = 1): string {
   return `${Number((fraction * 100).toFixed(digits))}%`;
 }
 
-/** Short age of an ISO timestamp relative to `now` (ms): "JUST NOW", "5M AGO", "2H AGO", "3D AGO". */
+/**
+ * Short age of a capture time (ISO or SQLite UTC) relative to `now` (ms), in
+ * the freshness strip's words (formatAge in src/lib/freshness.ts): "JUST
+ * NOW", "5 MIN AGO", "2 H AGO", "3 D AGO". Empty when the time is unreadable.
+ */
 export function formatAge(iso: string, now: number): string {
-  const t = Date.parse(iso);
+  const t = capturedAtMs(iso);
   if (!Number.isFinite(t)) return "";
-  const minutes = Math.floor((now - t) / 60000);
-  if (minutes < 1) return "JUST NOW";
-  if (minutes < 60) return `${minutes}M AGO`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}H AGO`;
-  return `${Math.floor(hours / 24)}D AGO`;
+  return formatElapsed(now - t);
 }

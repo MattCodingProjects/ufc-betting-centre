@@ -8,6 +8,8 @@ import { useBankroll } from "@/lib/useBankroll";
 import { parsePick } from "@/lib/parlay";
 import {
   assess,
+  devig2,
+  devigBlocker,
   formatAge,
   formatOdds,
   formatSignedMoney,
@@ -72,6 +74,9 @@ export interface BetPricing {
   a: Assessment | null;
   /** True when the edge is against the moneyline market (de-vigged when allowed), false when against the implied price. */
   moneyline: boolean;
+  /** De-vigged fair probability and the other side's price, only when the market may be de-vigged. */
+  fair: number | null;
+  opposingOdds: number | null;
 }
 
 export function priceBet(
@@ -99,7 +104,12 @@ export function priceBet(
     const ml = odds.moneyline[String(pick.fighterId)] ?? null;
     const other = sides.find((l) => l.fighterId !== pick.fighterId) ?? null;
     if (ml?.current || !own?.current) {
+      const cur = ml?.current ?? null;
+      const opp = other?.current ?? null;
+      const deviggable = cur !== null && opp !== null && devigBlocker(cur, opp) === null;
       return {
+        fair: deviggable ? devig2(cur.odds, opp.odds) : null,
+        opposingOdds: deviggable ? opp.odds : null,
         line: ml,
         selection: `ml:${pick.fighterId}`,
         market: "moneyline",
@@ -109,6 +119,8 @@ export function priceBet(
       };
     }
     return {
+      fair: null,
+      opposingOdds: null,
       line: own,
       selection: ownSelection,
       market: "moneyline",
@@ -118,6 +130,8 @@ export function priceBet(
     };
   }
   return {
+    fair: null,
+    opposingOdds: null,
     line: own,
     selection: ownSelection,
     market,
@@ -328,6 +342,8 @@ function BetCard({
                 ]}
                 defaultStake={a && !a.noBet ? a.stake : null}
                 modelProbability={bet.confidence}
+                fairProbability={pricing?.fair ?? null}
+                opposingOdds={pricing?.opposingOdds ?? null}
                 onClose={() => setLogging(false)}
               />
             )}

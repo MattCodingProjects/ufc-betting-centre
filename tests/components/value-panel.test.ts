@@ -127,6 +127,9 @@ describe("RecommendedBet pricing (QA bug 5)", () => {
     expect(p.selection).toBe(`ml:${H}`);
     expect(p.a!.devigged).toBe(true);
     expect(p.a!.pMarket).toBeCloseTo((1 / 1.17) / (1 / 1.17 + 1 / 5.19), 12);
+    // LOG BET gets the fair probability and the other side's price.
+    expect(p.fair).toBeCloseTo(p.a!.pMarket, 12);
+    expect(p.opposingOdds).toBe(5.19);
     const html = renderToStaticMarkup(
       createElement(RecommendedBet, { bets: BETS, fightId: 1, odds: odds(), onOddsChanged: () => {}, now: Date.parse(AT), settled: false })
     ).replace(/<!-- -->/g, "");
@@ -142,6 +145,9 @@ describe("RecommendedBet pricing (QA bug 5)", () => {
     expect(p.a!.devigged).toBe(false);
     expect(p.a!.pMarket).toBeCloseTo(1 / 1.17, 12);
     expect(p.a!.edge!).toBeLessThanOrEqual(0);
+    // Nor does LOG BET get a fair probability or a price to de-vig against.
+    expect(p.fair).toBeNull();
+    expect(p.opposingOdds).toBeNull();
   });
 
   it("weighs other picks against their own implied price", () => {
