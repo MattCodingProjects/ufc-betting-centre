@@ -18,7 +18,8 @@ interface Props {
   ai_pick_count?: number;
   recommended_bet_count?: number;
   /**
-   * Value spots on this card (edge of 2 points or more, see /api/value).
+   * Value spots on this card (positive EV and an edge shown as +2 points or
+   * more, see /api/value), linking to /value filtered to this card.
    * Omitted: no value line. null (loading) or 0: the line's height is kept
    * but left blank, so the hero does not grow when the count arrives.
    */
@@ -46,7 +47,9 @@ export default function EventHero({
     eventDayState(date) === "upcoming" ? "COUNTDOWN" : "STATUS";
 
   return (
-    <Link href={`/events/${id}`} className="block">
+    // The event name's link covers the card (its ::after spans it); the value
+    // spots link sits above it, so no link is nested in another.
+    <div className="relative">
       <div className="border-2 border-white bg-ufc-dark mb-4 grid grid-cols-1 md:grid-cols-[1.4fr_1.4fr_1fr] hover:border-ufc-red transition-colors duration-fast ease-mech cursor-pointer">
         {/* Left: info */}
         <div className="p-6 border-b-2 md:border-b-0 md:border-r-2 border-ufc-border-soft">
@@ -59,7 +62,9 @@ export default function EventHero({
             </span>
           </div>
           <div className="font-display text-[40px] sm:text-[54px] text-white leading-[0.95] mt-3 tracking-wider">
-            {name}
+            <Link href={`/events/${id}`} className="after:absolute after:inset-0 after:z-[1] after:content-['']">
+              {name}
+            </Link>
           </div>
           {main_event && (
             <div className="font-body text-body text-ufc-gray-1 mt-2 leading-relaxed">
@@ -83,10 +88,14 @@ export default function EventHero({
             </span>
             {value_spot_count !== undefined &&
               (value_spot_count !== null && value_spot_count > 0 ? (
-                <span data-testid="hero-value-spots">
+                <Link
+                  href={`/value?event=${id}&min=2`}
+                  data-testid="hero-value-spots"
+                  className="relative z-[2] self-start underline underline-offset-2 transition-colors duration-fast ease-mech hover:text-white"
+                >
                   <span className="text-ufc-teal font-bold">{value_spot_count}</span>{" "}
                   {value_spot_count === 1 ? "VALUE SPOT" : "VALUE SPOTS"}
-                </span>
+                </Link>
               ) : (
                 <span aria-hidden="true">&nbsp;</span>
               ))}
@@ -129,6 +138,6 @@ export default function EventHero({
           </div>
         </div>
       </div>
-    </Link>
+    </div>
   );
 }

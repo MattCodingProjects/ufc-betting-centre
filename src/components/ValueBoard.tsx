@@ -34,15 +34,16 @@ export const BET_TYPE_LABELS: Record<string, string> = {
  * label and sub-line truncate), so the loading block reserves exactly the
  * height of a full board: ROW_H per row plus the list gap. Below lg the label
  * and sub-line wrap rather than truncate, so ROW_H there is a minimum: a row
- * is at least two lines of names plus a 3 x 2 metric grid. Rows use a minimum
+ * is at least two lines of names, a 3 x 2 metric grid and the ADD TO PARLAY
+ * button. Rows use a minimum
  * height, not a fixed one, so wrapping or user text spacing can grow them
  * instead of clipping the text.
  */
-const ROW_CLASS = "min-h-[148px] lg:min-h-[64px]";
+const ROW_CLASS = "min-h-[186px] lg:min-h-[64px]";
 const LIST_GAP = "flex flex-col gap-2";
 
 function reservedHeight(rows: number): { base: string; lg: string } {
-  return { base: `${rows * 148 + (rows - 1) * 8}px`, lg: `${rows * 64 + (rows - 1) * 8}px` };
+  return { base: `${rows * 186 + (rows - 1) * 8}px`, lg: `${rows * 64 + (rows - 1) * 8}px` };
 }
 
 export default function ValueBoard({ state, onRetry, rows }: Props) {
@@ -63,7 +64,7 @@ export default function ValueBoard({ state, onRetry, rows }: Props) {
             href="/value"
             className="text-ufc-gold underline underline-offset-2 transition-colors duration-fast ease-mech hover:text-white"
           >
-            {state.kind === "ready" ? `ALL ${state.data.total} VALUE SPOTS` : "ALL VALUE SPOTS"}
+            {state.kind === "ready" ? `SEE ALL ${state.data.total} SPOTS` : "SEE ALL SPOTS"}
           </Link>
         </span>
       </div>
@@ -158,7 +159,8 @@ export function spotTag(spot: ValueSpot): string {
   return spot.kind === "moneyline" ? "MONEYLINE" : (BET_TYPE_LABELS[spot.betType] ?? "REC BET");
 }
 
-function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; settings: BankrollPrefs }) {
+/** One value spot as a ranked row (the TOP VALUE board and /value). */
+export function ValueRow({ spot, rank, settings }: { spot: ValueSpot; rank: number; settings: BankrollPrefs }) {
   // Same assessment as the fight page: the board stake follows the value panel's NO BET rules.
   const a = assessSpot(spot, settings);
   const matchup = `${spot.fighterAName} vs ${spot.fighterBName}`.toUpperCase();

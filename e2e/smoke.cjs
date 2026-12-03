@@ -43,6 +43,7 @@ const PAGES = [
   { name: "event-4", path: "/events/4" },
   { name: "accuracy", path: "/accuracy" },
   { name: "ledger", path: "/ledger" },
+  { name: "value", path: "/value" },
 ];
 const WIDTHS = [375, 768, 1280];
 const TIMEZONE = "America/Los_Angeles";
